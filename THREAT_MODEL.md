@@ -141,6 +141,30 @@ internationalized domains".
 **This is a partial mitigation and is recorded as one.** A homograph link is caught
 today only if somebody reports it.
 
+### 1.8 Undoing a takedown
+
+**Threat.** An operator disables a phishing link (or the re-scan does), and its owner
+sends `PATCH { "status": "active" }` and turns it straight back on. **This was a real
+hole from Phase 5 until Phase 6:** both paths set `status: "disabled"` and nothing
+recorded *who* had, so the API could not tell a takedown from an owner pausing their
+own link. Demo mode, which lets strangers create links, would have made it free to
+exploit.
+
+**Mitigation.** `disabledBy: "owner" | "operator"` on the record. The admin disable and
+the re-scan write `operator`; an owner may re-enable only an `owner`-disabled link and
+gets a 403 otherwise. Disabling an operator-disabled link does not downgrade it to
+`owner` (that would be a two-step re-enable), and a disabled row with no value predates
+the field and is treated as operator-disabled — failing closed. The field is stripped
+from every response.
+
+**Test.** `apps/api/src/routes/moderation.test.ts` — "does not let the owner re-enable a
+link an operator disabled", "does not let the owner launder a takedown into an
+owner-disable first", "treats a disabled link with no recorded actor as
+operator-disabled" — **all three verified to fail with the check removed**;
+`apps/api/src/services/rescan.test.ts` — "records the disable as an operator action";
+`apps/api/src/repositories/dynamo-integration.test.ts` — "records who disabled a link,
+and removes the record on re-enable".
+
 ---
 
 ## 2. Resource exhaustion
@@ -322,6 +346,36 @@ the naive one-liner fixes one cache-poisoning problem by creating the other.
 
 **Test.** `apps/api/src/http/security-headers.test.ts` — "varies on x-owner-id WITHOUT
 discarding the CORS hook's Origin", "marks /api responses no-store".
+
+### 3.6 Demo mode — strangers on the public deployment
+
+**Threat.** The portfolio deployment has no login and is meant to be used by anyone.
+With plain `x-owner-id` identity, a visitor could read or delete every other visitor's
+links by sending their id, write to the showcase every visitor sees, or park a
+permanent, memorable custom slug on the domain pointing wherever they like.
+
+**Mitigation.** `DEMO_MODE=true` (`apps/api/src/http/identity.ts`):
+- A visitor may act only as `sandbox-<uuid v4>`, minted in their browser and never
+  displayed. 122 random bits turn the header from a *name* into a *capability* — this
+  is what §3.1's fairness boundary becomes for the public deployment. Any other value,
+  including the showcase owner's id, leaves the caller anonymous: read the showcase,
+  create nothing.
+- Sandbox links always expire within `DEMO_SANDBOX_TTL_HOURS` (24) of creation, and the
+  cap is anchored to creation so re-patching cannot extend it. No custom slugs.
+- The showcase is readable by anyone and writable only with `x-admin-token`, which CORS
+  does not allow a browser to send — operator writes are curl-only.
+- Every existing control still applies: Safe Browsing on create, the per-IP limiter,
+  abuse reports, and the takedown provenance in §1.8.
+
+**Test.** `apps/api/src/routes/demo-mode.test.ts` — "treats the showcase owner, claimed
+without the admin token, as anonymous", "hides one visitor's link from another", "does
+not let a visitor change or delete a showcase link", "refuses an expiry past the cap,
+measured from creation", "refuses a custom slug from a sandbox visitor", "hides one
+visitor's analytics from another, without querying the store";
+`apps/api/src/config.test.ts` — "refuses a sandbox-shaped showcase owner".
+
+**Residual.** The per-owner rate limit means nothing in demo mode (a new sandbox id is
+free), so the per-IP limit is the real one — set it low in production.
 
 ---
 
@@ -512,7 +566,7 @@ when the edge cache throws.
 | # | Gap | Why |
 | --- | --- | --- |
 | 1 | **The Cloudflare rate-limiting rule is not applied** (§2.3) | No deploy, no zone. Slug enumeration is throttled by nothing today. Largest open risk. |
-| 2 | **`x-owner-id` is self-asserted** (§3.1) | No authentication yet, by design. Every owner-scoped check is fairness, not security, until it lands. |
+| 2 | **`x-owner-id` is self-asserted** (§3.1) | No authentication yet, by design. Outside demo mode every owner-scoped check is fairness, not security. The public deployment runs demo mode (§3.6), where the id is an unguessable capability instead. |
 | 3 | **Homographs are flagged, not blocked** (§1.7) | Blocking would break real IDN sites. Caught only if reported. |
 | 4 | **Re-scan latency is up to 7 days** (§1.2) | Narrowing it costs Safe Browsing quota linearly. |
 | 5 | **One shared admin token, no per-admin identity** (§5.3) | Audit records what happened, not who did it. |
