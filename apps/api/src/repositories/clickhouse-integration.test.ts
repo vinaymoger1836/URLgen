@@ -38,6 +38,17 @@ let slugCounter = 0;
 let currentSlug = "";
 
 /**
+ * Today's UTC date, which every fixture timestamp is built on.
+ *
+ * Raw clicks carry `TTL ts + 90 DAY`, and ClickHouse drops already-expired rows
+ * as it writes them. These fixtures used to be a fixed date in August 2026, and
+ * ninety days later every insert silently vanished and the tests failed for the
+ * calendar rather than the code. A fixture compared against the clock has to be
+ * relative to it.
+ */
+const DAY = new Date().toISOString().slice(0, 10);
+
+/**
  * A row for the current test.
  *
  * `eventId` is namespaced by the test's slug on purpose. The batch token is a
@@ -50,7 +61,7 @@ function row(overrides: Partial<ClickRow> = {}): ClickRow {
   return {
     eventId: `${currentSlug}-${String(Math.random())}`,
     slug: currentSlug,
-    ts: Date.parse("2026-08-07T10:15:00.000Z"),
+    ts: Date.parse(`${DAY}T10:15:00.000Z`),
     country: "IN",
     city: "Bengaluru",
     timezone: "Asia/Kolkata",
@@ -140,7 +151,7 @@ describe.skipIf(url === undefined)("ClickHouse analytics schema (integration)", 
       /* The timestamp survives the round trip in UTC, not shifted by the server's
          timezone. That is what `DateTime64(3, 'UTC')` plus a UTC-formatted string
          buys, and it is worth asserting because a shift would be silent. */
-      ts: "2026-08-07 10:15:00.000",
+      ts: `${DAY} 10:15:00.000`,
       country: "IN",
       city: "Bengaluru",
       timezone: "Asia/Kolkata",
@@ -222,9 +233,9 @@ describe.skipIf(url === undefined)("ClickHouse analytics schema (integration)", 
   describe("rollups", () => {
     it("aggregates into the hourly view on insert", async () => {
       await insert([
-        row({ eventId: `${currentSlug}-a`, ts: Date.parse("2026-08-07T10:05:00.000Z") }),
-        row({ eventId: `${currentSlug}-b`, ts: Date.parse("2026-08-07T10:55:00.000Z") }),
-        row({ eventId: `${currentSlug}-c`, ts: Date.parse("2026-08-07T11:05:00.000Z") }),
+        row({ eventId: `${currentSlug}-a`, ts: Date.parse(`${DAY}T10:05:00.000Z`) }),
+        row({ eventId: `${currentSlug}-b`, ts: Date.parse(`${DAY}T10:55:00.000Z`) }),
+        row({ eventId: `${currentSlug}-c`, ts: Date.parse(`${DAY}T11:05:00.000Z`) }),
       ]);
 
       const hours = await reader.query({
@@ -235,8 +246,8 @@ describe.skipIf(url === undefined)("ClickHouse analytics schema (integration)", 
       });
 
       expect(await hours.json<{ hour: string; clicks: string }>()).toEqual([
-        { hour: "2026-08-07 10:00:00", clicks: "2" },
-        { hour: "2026-08-07 11:00:00", clicks: "1" },
+        { hour: `${DAY} 10:00:00`, clicks: "2" },
+        { hour: `${DAY} 11:00:00`, clicks: "1" },
       ]);
     });
 
