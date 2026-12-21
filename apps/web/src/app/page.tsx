@@ -14,9 +14,10 @@
  * redirect's critical path — so rendering it would print a confident zero next to a
  * link with thousands of visits.
  *
- * In demo mode the page leads with the showcase — curated links carrying real
- * traffic, readable by anyone — so a visitor sees populated analytics before they
- * have created anything. Their own links follow, in a sandbox that expires them
+ * In demo mode the order is: the shorten box (the thing a visitor came to try),
+ * a short explanation, then the showcase — curated links carrying real traffic,
+ * readable by anyone, so populated analytics are visible before the visitor has
+ * created anything — and last their own links, in a sandbox that expires them
  * within a day.
  */
 
@@ -65,6 +66,9 @@ export default function LinksPage() {
 
   return (
     <div className="space-y-6">
+      {/* The one thing a visitor came to do goes first. */}
+      <CreateLinkForm onCreated={reload} />
+
       {DEMO_MODE && <DemoNotice />}
 
       <div className="flex items-center justify-between gap-3">
@@ -75,8 +79,6 @@ export default function LinksPage() {
       </div>
 
       {DEMO_MODE && <ShowcasePanel query={{ range, timeZone }} subtitle={rangeSubtitle} />}
-
-      <CreateLinkForm onCreated={reload} />
 
       <Panel
         title={DEMO_MODE ? "Your sandbox links" : "Links"}
