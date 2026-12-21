@@ -1,10 +1,64 @@
 # URLGen
 
+**[Live demo](https://urlgen-nine.vercel.app)** ·
+**[How it works](https://urlgen-nine.vercel.app/how-it-works)** ·
+[Threat model](THREAT_MODEL.md) · [Deployment](DEPLOY.md)
+
 An edge-resolved URL shortener with real-time click analytics.
 
 Redirects are served from Cloudflare's edge network without touching the origin on a
 cache hit, and every click is recorded asynchronously into a columnar analytics store
 so tracking never sits on the redirect's critical path.
+
+Try it at **[urlgen-nine.vercel.app](https://urlgen-nine.vercel.app)**. No account
+needed; links you create expire after 24 hours. The
+[How it works](https://urlgen-nine.vercel.app/how-it-works) page explains the architecture
+without needing to read the code.
+
+| Measured                                     |                                                     |
+| -------------------------------------------- | --------------------------------------------------- |
+| Redirect latency, Mumbai edge (200 requests) | **p50 26 ms · p95 41 ms**, round trip from a client |
+| Origin calls on a cache-hit redirect         | **0**                                               |
+| Automated tests                              | **757**, including real Redis, ClickHouse, DynamoDB |
+| Running cost                                 | **$0/month**: every service is on a free tier       |
+
+---
+
+## How it works
+
+Three paths through the system. Only the first has to be fast, and it never waits on the
+other two.
+
+```mermaid
+flowchart LR
+    V([Visitor clicks a short link]) --> W[Cloudflare Worker<br/>nearest of 300+ PoPs]
+    W -->|KV hit| KV[(Workers KV)]
+    W -->|"302 (about 26 ms p50)"| T([Destination site])
+    W -.->|miss: resolve once, cache| API
+
+    W -.->|"after the response:<br/>ctx.waitUntil()"| ING[POST /ingest/click]
+
+    subgraph Origin ["Origin: AWS EC2, Docker Compose"]
+        CADDY[Caddy<br/>auto-HTTPS] --> API[Fastify API]
+        ING --> CADDY
+        API -->|UA parsed, IP hashed then discarded| R[(Redis buffer)]
+        R -->|batched insert| CH[(ClickHouse<br/>+ hourly/daily rollups)]
+        API --> DDB[(DynamoDB<br/>source of truth)]
+        API --> CH
+    end
+
+    D([Dashboard on Vercel<br/>runs in the browser]) -->|HTTPS + CORS| CADDY
+```
+
+1. **Redirect.** The Worker validates the slug, reads Workers KV and answers with a 302.
+   On a cache hit nothing reaches AWS. A miss asks the API once and writes the result back
+   to KV.
+2. **Click tracking.** _After_ the 302 has gone, the Worker hands the click to the API. The
+   API parses the browser, replaces the IP with a salted, daily-rotating hash, and queues
+   the row in Redis. A flusher batch-inserts into ClickHouse, where materialized views
+   keep hourly and daily rollups current.
+3. **Dashboard.** Static Next.js pages on Vercel. The browser calls the API directly, which
+   checks ownership in DynamoDB before any analytics query runs.
 
 ---
 
@@ -100,18 +154,27 @@ cannot leave one service behind.
 ## Tests
 
 ```bash
-pnpm test
+pnpm verify               # lint + typecheck + test
 ```
 
-175 tests cover the shared primitives (base62 round-tripping and sampling uniformity, slug
-rules, URL canonicalization, dedup hashing, non-routable-address classification), the API's
-configuration loader, link routes with a hostile-URL suite, the Safe Browsing client, and
-the DynamoDB repository's slug-allocation retry logic.
-
-DynamoDB integration tests are skipped unless a real endpoint is available:
+757 tests across the shared package, the API, the Worker (run inside **workerd**, the real
+Workers runtime) and the dashboard's data layer. Integration tests run against real Redis,
+ClickHouse and DynamoDB Local, and are skipped when those are not available:
 
 ```bash
-pnpm services:up
-pnpm table:create
-DYNAMODB_TEST_ENDPOINT=http://127.0.0.1:8000 pnpm test
+pnpm services:up && pnpm table:create && pnpm clickhouse:create
+DYNAMODB_TEST_ENDPOINT=http://127.0.0.1:8000 \
+REDIS_TEST_URL=redis://127.0.0.1:6379 \
+CLICKHOUSE_TEST_URL=http://127.0.0.1:8123 \
+  pnpm verify
 ```
+
+CI runs the full suite, integration tests included, on every pull request.
+
+---
+
+## Further reading
+
+- [`THREAT_MODEL.md`](THREAT_MODEL.md): 22 threats, each mapped to its mitigation and the
+  test that pins it.
+- [`DEPLOY.md`](DEPLOY.md): how it runs live on free tiers, step by step.
