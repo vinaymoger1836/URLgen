@@ -34,11 +34,13 @@ jobs:
   deploy:
     # `branches: [main]` alone is not enough: it matches a pull request from a
     # fork whose branch happens to be named main. Require a push to this repo.
+    # Skipped, not failed, until the AWS side (DEPLOY.md G1, G3) is configured.
     if: >-
+      vars.EC2_INSTANCE_ID != '' && (
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push' &&
-       github.event.workflow_run.head_repository.full_name == github.repository)
+       github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
 
