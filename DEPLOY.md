@@ -108,9 +108,19 @@ Sign up at vercel.com **with GitHub** (Hobby plan). Don't import anything yet.
 
 ## Part B — Code (done)
 
-All of this is in the repo. Each piece was linted and typechecked, and the API bundle
-was run standalone. **The Docker image and the compose stack had not yet been built
-end to end when this was written**, so treat C6 as the first real run.
+All of this is in the repo, and it has been run end to end locally. The image was built
+and the full production compose stack was started with dummy secrets. A request went in
+through Caddy's HTTPS, a click went through the buffer and the flusher into ClickHouse, and
+it came back out of the analytics API. Checked along the way:
+
+- Only Caddy publishes a port.
+- ClickHouse refuses requests without its password and cannot reach the internet.
+- A forged `X-Forwarded-For` header is ignored.
+- The API's filesystem is read-only.
+- The whole stack idles at about 170 MB.
+
+What local testing cannot cover is AWS itself: the instance role, SSM, DuckDNS and the
+real certificate. C6 is the first time those meet.
 
 1. ✅ **Demo mode** in the API and the dashboard (`DEMO_MODE` / `NEXT_PUBLIC_DEMO_MODE`):
    - Visitors get a random `sandbox-<uuid>` owner kept in the browser. Their links are forced
