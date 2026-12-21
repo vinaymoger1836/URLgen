@@ -6,7 +6,7 @@
 >
 > **Scope:** this covers the system as built and tested locally. The rows marked
 > ⚠️ **deploy-dependent** describe controls that exist only as configuration to be
-> applied in Phase 6, and are therefore *not verified*.
+> applied in Phase 6, and are therefore _not verified_.
 
 ---
 
@@ -22,8 +22,8 @@ Three properties drive everything below.
 3. **There is no authentication yet.** Identity is an `x-owner-id` header a caller
    picks for itself. That is a deliberate Phase 1 decision — ownership is in the data
    model from the start so real auth can replace the header and nothing else changes
-   — but it means every "per owner" control below is a *resource-fairness* measure,
-   not a *security boundary*, until auth lands. Where that distinction matters, it is
+   — but it means every "per owner" control below is a _resource-fairness_ measure,
+   not a _security boundary_, until auth lands. Where that distinction matters, it is
    called out in the row.
 
 ---
@@ -38,7 +38,7 @@ that resolves. The short domain looks safe; the destination is not.
 
 This is **not** classic SSRF — URLGen never fetches a target URL, so the server is
 never the one making the request. Framing it correctly is what keeps the checks
-proportionate: the risk is the *laundering*, not the fetch.
+proportionate: the risk is the _laundering_, not the fetch.
 
 **Mitigation.** `packages/shared/src/safety.ts` classifies the hostname as public /
 loopback / private / link-local / CGNAT / multicast / reserved / local-hostname, and
@@ -146,7 +146,7 @@ today only if somebody reports it.
 **Threat.** An operator disables a phishing link (or the re-scan does), and its owner
 sends `PATCH { "status": "active" }` and turns it straight back on. **This was a real
 hole from Phase 5 until Phase 6:** both paths set `status: "disabled"` and nothing
-recorded *who* had, so the API could not tell a takedown from an owner pausing their
+recorded _who_ had, so the API could not tell a takedown from an owner pausing their
 own link. Demo mode, which lets strangers create links, would have made it free to
 exploit.
 
@@ -203,7 +203,7 @@ concurrency — 50 simultaneous requests against a limit of 10 admit exactly 10"
 **Accepted risk: the limiter fails open.** If Redis cannot answer, the request is
 allowed and an error is logged. Refusing every write while Redis is down converts a
 cache outage into a full write outage, for a control with a coarser layer above it
-(§2.3) and a durable one below (§1.3). What it must never do is fail open *silently*,
+(§2.3) and a durable one below (§1.3). What it must never do is fail open _silently_,
 which is why there is no in-process fallback limiter — a per-replica limiter would
 keep emitting confident `X-RateLimit-*` headers describing a limit nobody enforces.
 **Test:** "fails open rather than taking the write path down with Redis" also asserts
@@ -230,7 +230,7 @@ documented and unapplied.
 ### 2.3 Slug enumeration exhausting the KV read quota
 
 **Threat.** Guessing a specific 7-character base62 slug out of 3.5×10¹² is hopeless.
-Harvesting *any* valid links is not, and **every guess costs a KV read against a
+Harvesting _any_ valid links is not, and **every guess costs a KV read against a
 100k/day quota** — so a few hours of unthrottled scanning takes the shortener down for
 everyone without a single link being compromised. Quota exhaustion is the realistic
 damage here, not disclosure.
@@ -281,7 +281,7 @@ rows carry no owner column**. The only thing between a guessed slug and someone
 else's traffic numbers is an ownership check against DynamoDB.
 
 **Mitigation.** Every owner-facing route resolves ownership against DynamoDB — the
-source of truth for who owns what — *before* ClickHouse is touched. "Not yours" and
+source of truth for who owns what — _before_ ClickHouse is touched. "Not yours" and
 "does not exist" return the byte-identical 404.
 
 **Tests.** `apps/api/src/routes/analytics.test.ts` — "returns the same 404 for another
@@ -336,7 +336,7 @@ query string that starts with the api prefix".
 ### 3.5 A shared cache serving one owner's data to another
 
 **Threat.** Every `/api` response is owner-scoped and the scoping travels in
-`x-owner-id` — a *request header no cache keys on*. A shared cache would happily hand
+`x-owner-id` — a _request header no cache keys on_. A shared cache would happily hand
 one owner's link list to the next caller of the same URL.
 
 **Mitigation.** `Cache-Control: no-store` on `/api`, plus `Vary: x-owner-id` for any
@@ -355,8 +355,9 @@ links by sending their id, write to the showcase every visitor sees, or park a
 permanent, memorable custom slug on the domain pointing wherever they like.
 
 **Mitigation.** `DEMO_MODE=true` (`apps/api/src/http/identity.ts`):
+
 - A visitor may act only as `sandbox-<uuid v4>`, minted in their browser and never
-  displayed. 122 random bits turn the header from a *name* into a *capability* — this
+  displayed. 122 random bits turn the header from a _name_ into a _capability_ — this
   is what §3.1's fairness boundary becomes for the public deployment. Any other value,
   including the showcase owner's id, leaves the caller anonymous: read the showcase,
   create nothing.
@@ -387,7 +388,7 @@ free), so the per-IP limit is the real one — set it low in production.
 
 - **DynamoDB** is accessed only through `@aws-sdk/lib-dynamodb` with
   `ExpressionAttributeNames` / `ExpressionAttributeValues`. No expression string is
-  ever built from user input; the attribute *names* are literals in the source.
+  ever built from user input; the attribute _names_ are literals in the source.
 - **ClickHouse** queries use the client's parameter binding. The one place user input
   reaches a query shape at all is the timezone, and it is validated against `Intl`
   before it goes anywhere near the server.
@@ -410,7 +411,7 @@ row.
   browser may sniff a body and decide a reflected value makes it HTML, on this API's
   own origin.
 - `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; base-uri 'none';
-  form-action 'none'` on every API response.
+form-action 'none'` on every API response.
 
 The Worker's terminal HTML pages are assembled from a **closed record of specs and
 never interpolate the request** — the page is safe because there is no interpolation
@@ -444,7 +445,7 @@ never a redirect.
 ### 5.1 Secrets in source, logs or responses
 
 **Mitigation.** `config.ts` is the only module that reads `process.env`. `SECRET_KEYS`
-drives `redactConfig`, which iterates *the secret list* rather than the config's own
+drives `redactConfig`, which iterates _the secret list_ rather than the config's own
 keys — Zod omits absent optional keys entirely, so an unset secret would otherwise
 never be visited and redaction would fail open in exactly the untested case.
 Config errors carry key names only. Pino redacts `authorization`, `cookie`,
@@ -483,8 +484,8 @@ configured".
 
 **⚠️ Known limit.** A single shared bearer token is the right size of control for a
 one-operator portfolio system and would not be acceptable with more than one operator:
-there is no per-admin identity, so the audit log records *that* a link was disabled and
-not *by whom*. Recorded rather than pretended otherwise.
+there is no per-admin identity, so the audit log records _that_ a link was disabled and
+not _by whom_. Recorded rather than pretended otherwise.
 
 ---
 
@@ -493,7 +494,7 @@ not *by whom*. Recorded rather than pretended otherwise.
 ### 6.1 Visitor IP addresses
 
 **Mitigation — a schema property, not a policy.** There is no IP column in ClickHouse
-and a test asserts there is no column whose name even *contains* "ip". The address
+and a test asserts there is no column whose name even _contains_ "ip". The address
 exists inside one function call: it arrives in the ingest body, becomes
 `HMAC(salt_of_today, ip + ua + slug)`, and is gone.
 
@@ -521,7 +522,7 @@ should not be handed to every destination in full.
 it. Outbound: `Referrer-Policy: strict-origin-when-cross-origin` on the redirect — the
 destination learns it was reached from the short domain and never learns the slug.
 
-Deliberately *not* `no-referrer` at the edge, unlike the API: stripping the referrer
+Deliberately _not_ `no-referrer` at the edge, unlike the API: stripping the referrer
 entirely would break the referrer analytics of every site anyone shortens a link to.
 
 **Tests.** `apps/api/src/routes/ingest.test.ts` — "does not store the referrer's query
@@ -563,11 +564,11 @@ when the edge cache throws.
 
 ## Summary — what is unmitigated
 
-| # | Gap | Why |
-| --- | --- | --- |
-| 1 | **The Cloudflare rate-limiting rule is not applied** (§2.3) | No deploy, no zone. Slug enumeration is throttled by nothing today. Largest open risk. |
-| 2 | **`x-owner-id` is self-asserted** (§3.1) | No authentication yet, by design. Outside demo mode every owner-scoped check is fairness, not security. The public deployment runs demo mode (§3.6), where the id is an unguessable capability instead. |
-| 3 | **Homographs are flagged, not blocked** (§1.7) | Blocking would break real IDN sites. Caught only if reported. |
-| 4 | **Re-scan latency is up to 7 days** (§1.2) | Narrowing it costs Safe Browsing quota linearly. |
-| 5 | **One shared admin token, no per-admin identity** (§5.3) | Audit records what happened, not who did it. |
-| 6 | **`TRUSTED_PROXIES` correctness is deploy-dependent** (§2.2) | The safe default is applied and tested; the production value is documented and unapplied. |
+| #   | Gap                                                          | Why                                                                                                                                                                                                     |
+| --- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | **The Cloudflare rate-limiting rule is not applied** (§2.3)  | No deploy, no zone. Slug enumeration is throttled by nothing today. Largest open risk.                                                                                                                  |
+| 2   | **`x-owner-id` is self-asserted** (§3.1)                     | No authentication yet, by design. Outside demo mode every owner-scoped check is fairness, not security. The public deployment runs demo mode (§3.6), where the id is an unguessable capability instead. |
+| 3   | **Homographs are flagged, not blocked** (§1.7)               | Blocking would break real IDN sites. Caught only if reported.                                                                                                                                           |
+| 4   | **Re-scan latency is up to 7 days** (§1.2)                   | Narrowing it costs Safe Browsing quota linearly.                                                                                                                                                        |
+| 5   | **One shared admin token, no per-admin identity** (§5.3)     | Audit records what happened, not who did it.                                                                                                                                                            |
+| 6   | **`TRUSTED_PROXIES` correctness is deploy-dependent** (§2.2) | The safe default is applied and tested; the production value is documented and unapplied.                                                                                                               |
