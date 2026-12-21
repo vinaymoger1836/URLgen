@@ -34,7 +34,7 @@ flowchart LR
     V([Visitor clicks a short link]) --> W[Cloudflare Worker<br/>nearest of 300+ PoPs]
     W -->|KV hit| KV[(Workers KV)]
     W -->|"302 (about 26 ms p50)"| T([Destination site])
-    W -.->|miss: resolve once, cache| API
+    W -.->|miss: resolve once, cache| CADDY
 
     W -.->|"after the response:<br/>ctx.waitUntil()"| ING[POST /ingest/click]
 
