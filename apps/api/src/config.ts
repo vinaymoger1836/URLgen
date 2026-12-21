@@ -9,7 +9,7 @@
  * the first request that needs it.
  */
 
-import { ALLOWED_PROTOCOLS, parseUrl } from "@urlgen/shared";
+import { ALLOWED_PROTOCOLS, isSandboxOwnerId, isValidOwnerId, parseUrl } from "@urlgen/shared";
 import { z } from "zod";
 
 /** Keys whose values must never be logged, echoed in an error, or serialized. */
@@ -124,12 +124,7 @@ const envSchema = z
        pass, so the effective limit is whichever runs out first. */
     RATE_LIMIT_ENABLED: booleanFlag.default(true),
     RATE_LIMIT_CREATE_PER_IP: z.coerce.number().int().min(1).max(100_000).default(20),
-    RATE_LIMIT_CREATE_PER_IP_WINDOW_SECONDS: z.coerce
-      .number()
-      .int()
-      .min(1)
-      .max(86_400)
-      .default(60),
+    RATE_LIMIT_CREATE_PER_IP_WINDOW_SECONDS: z.coerce.number().int().min(1).max(86_400).default(60),
     RATE_LIMIT_CREATE_PER_OWNER: z.coerce.number().int().min(1).max(100_000).default(100),
     RATE_LIMIT_CREATE_PER_OWNER_WINDOW_SECONDS: z.coerce
       .number()
@@ -181,6 +176,25 @@ const envSchema = z
     CLOUDFLARE_API_TOKEN: z.string().min(1).optional(),
 
     SHORT_DOMAIN: z.string().min(1).default("localhost:8787"),
+
+    /*
+     * Demo mode — what the public portfolio deployment runs.
+     *
+     * Off, the API behaves exactly as it always has. On, an anonymous visitor may
+     * act only as a `sandbox-<uuid>` owner (an unguessable capability rather than a
+     * name), their links expire within DEMO_SANDBOX_TTL_HOURS of creation and cannot
+     * take a custom slug, and anyone may *read* the showcase owner's links and
+     * analytics. Writing as the showcase owner needs ADMIN_API_TOKEN.
+     */
+    DEMO_MODE: booleanFlag.default(false),
+    DEMO_SHOWCASE_OWNER: z
+      .string()
+      .default("showcase")
+      .refine(isValidOwnerId, "DEMO_SHOWCASE_OWNER must be 1-64 of [A-Za-z0-9_-]")
+      /* A sandbox-shaped showcase id would let the visitor who minted it write to
+         the showcase — the one owner whose links every visitor sees. */
+      .refine((value) => !isSandboxOwnerId(value), "DEMO_SHOWCASE_OWNER must not be a sandbox id"),
+    DEMO_SANDBOX_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(24),
 
     /* Origins the dashboard may be served from. Comma-separated, exact matches
        only — no wildcards and no pattern matching, because every CORS bypass

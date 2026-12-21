@@ -13,6 +13,11 @@
  * increments it — clicks are counted in the analytics pipeline, never on the
  * redirect's critical path — so rendering it would print a confident zero next to a
  * link with thousands of visits.
+ *
+ * In demo mode the page leads with the showcase — curated links carrying real
+ * traffic, readable by anyone — so a visitor sees populated analytics before they
+ * have created anything. Their own links follow, in a sandbox that expires them
+ * within a day.
  */
 
 import type { AnalyticsPreset, LinkApiResponse } from "@urlgen/shared";
@@ -23,8 +28,9 @@ import { CopyButton } from "@/components/copy-button";
 import { CreateLinkForm } from "@/components/create-link-form";
 import { Panel } from "@/components/panel";
 import { RangeSelector } from "@/components/range-selector";
-import { api, browserTimeZone } from "@/lib/api";
+import { api, browserTimeZone, type AnalyticsQueryInput } from "@/lib/api";
 import { formatCount, formatDate, RANGE_LABELS } from "@/lib/format";
+import { DEMO_MODE, DEMO_SANDBOX_HOURS } from "@/lib/identity";
 import { usePoll } from "@/lib/use-poll";
 
 interface DashboardData {
@@ -41,10 +47,7 @@ export default function LinksPage() {
 
   const fetcher = useCallback(async (): Promise<DashboardData> => {
     void revision;
-    const [links, totals] = await Promise.all([
-      api.listLinks(),
-      api.totals({ range, timeZone }),
-    ]);
+    const [links, totals] = await Promise.all([api.listLinks(), api.totals({ range, timeZone })]);
     return {
       links: links.items,
       totals: new Map(totals.items.map((item) => [item.slug, item])),
@@ -57,24 +60,36 @@ export default function LinksPage() {
     setRevision((current) => current + 1);
   }, []);
 
+  const rangeSubtitle = `Clicks over ${(RANGE_LABELS[range] ?? range).toLowerCase()}`;
+
   return (
     <div className="space-y-6">
-      <CreateLinkForm onCreated={reload} />
+      {DEMO_MODE && <DemoNotice />}
 
       <div className="flex items-center justify-between gap-3">
-        <h1 className="text-base font-semibold text-ink">Your links</h1>
+        <h1 className="text-base font-semibold text-ink">
+          {DEMO_MODE ? "Live demo" : "Your links"}
+        </h1>
         <RangeSelector value={range} onChange={setRange} />
       </div>
 
+      {DEMO_MODE && <ShowcasePanel query={{ range, timeZone }} subtitle={rangeSubtitle} />}
+
+      <CreateLinkForm onCreated={reload} />
+
       <Panel
-        title="Links"
-        subtitle={`Clicks over ${(RANGE_LABELS[range] ?? range).toLowerCase()}`}
+        title={DEMO_MODE ? "Your sandbox links" : "Links"}
+        subtitle={rangeSubtitle}
         isLoading={isLoading}
         isRefreshing={isRefreshing}
         error={error}
         onRetry={refresh}
         isEmpty={data?.links.length === 0}
-        emptyMessage="No links yet — shorten one above."
+        emptyMessage={
+          DEMO_MODE
+            ? "Nothing here yet — shorten a URL above, open the short link, and watch the click arrive."
+            : "No links yet — shorten one above."
+        }
       >
         <ul className="divide-y divide-hairline">
           {data?.links.map((link) => (
@@ -91,6 +106,68 @@ export default function LinksPage() {
   );
 }
 
+/** What the demo is, said once, above everything else. */
+function DemoNotice() {
+  return (
+    <section className="rounded-lg border border-hairline bg-surface p-4 text-sm text-ink-2">
+      <p className="font-medium text-ink">This is a live demo of URLGen.</p>
+      <p className="mt-1">
+        Short links resolve at Cloudflare&apos;s edge; every click flows asynchronously into
+        ClickHouse and shows up here within seconds. The showcase below carries real traffic. Links
+        you create live in a private sandbox tied to this browser and expire after{" "}
+        {DEMO_SANDBOX_HOURS} hours. No account, and no IP address is ever stored.
+      </p>
+    </section>
+  );
+}
+
+interface ShowcaseData {
+  links: LinkApiResponse[];
+  totals: Map<string, { clicks: number; visitors: number }>;
+}
+
+/**
+ * The curated, read-only links every visitor sees.
+ *
+ * Its own poll, so a failure here and a failure in the visitor's own list are
+ * reported separately rather than one taking the other down.
+ */
+function ShowcasePanel({ query, subtitle }: { query: AnalyticsQueryInput; subtitle: string }) {
+  const { range, timeZone } = query;
+  const fetcher = useCallback(async (): Promise<ShowcaseData> => {
+    const [links, totals] = await Promise.all([
+      api.listShowcase(),
+      api.showcaseTotals({ range, timeZone }),
+    ]);
+    return {
+      links: links.items,
+      totals: new Map(totals.items.map((item) => [item.slug, item])),
+    };
+  }, [range, timeZone]);
+
+  const { data, error, isLoading, isRefreshing, refresh } = usePoll(fetcher);
+
+  return (
+    <Panel
+      title="Showcase"
+      subtitle={`${subtitle} · open one for the full analytics`}
+      isLoading={isLoading}
+      isRefreshing={isRefreshing}
+      error={error}
+      onRetry={refresh}
+      isEmpty={data?.links.length === 0}
+      emptyMessage="No showcase links yet."
+    >
+      <ul className="divide-y divide-hairline">
+        {data?.links.map((link) => (
+          <LinkRow key={link.slug} link={link} totals={data.totals.get(link.slug)} />
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
+/** One row; read-only (no delete) when no `onDeleted` is given. */
 function LinkRow({
   link,
   totals,
@@ -98,7 +175,7 @@ function LinkRow({
 }: {
   link: LinkApiResponse;
   totals: { clicks: number; visitors: number } | undefined;
-  onDeleted: () => void;
+  onDeleted?: () => void;
 }) {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | undefined>(undefined);
@@ -141,26 +218,28 @@ function LinkRow({
 
       <div className="flex items-center gap-2">
         <CopyButton value={link.shortUrl} />
-        <button
-          type="button"
-          disabled={deleting}
-          onClick={() => {
-            setDeleting(true);
-            setDeleteError(undefined);
-            api.deleteLink(link.slug).then(
-              () => {
-                onDeleted();
-              },
-              (caught: unknown) => {
-                setDeleting(false);
-                setDeleteError(caught instanceof Error ? caught.message : "Delete failed");
-              },
-            );
-          }}
-          className="rounded border border-hairline px-2 py-0.5 text-xs text-ink-2 hover:bg-plane disabled:opacity-50"
-        >
-          {deleting ? "Deleting…" : "Delete"}
-        </button>
+        {onDeleted !== undefined && (
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={() => {
+              setDeleting(true);
+              setDeleteError(undefined);
+              api.deleteLink(link.slug).then(
+                () => {
+                  onDeleted();
+                },
+                (caught: unknown) => {
+                  setDeleting(false);
+                  setDeleteError(caught instanceof Error ? caught.message : "Delete failed");
+                },
+              );
+            }}
+            className="rounded border border-hairline px-2 py-0.5 text-xs text-ink-2 hover:bg-plane disabled:opacity-50"
+          >
+            {deleting ? "Deleting…" : "Delete"}
+          </button>
+        )}
       </div>
 
       {deleteError !== undefined && (

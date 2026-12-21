@@ -21,9 +21,7 @@ function windowOf(overrides: Partial<AnalyticsWindow> = {}): AnalyticsWindow {
 
 describe("analyticsCacheKey", () => {
   it("is stable for the same window", () => {
-    expect(analyticsCacheKey("abc1234", windowOf())).toBe(
-      analyticsCacheKey("abc1234", windowOf()),
-    );
+    expect(analyticsCacheKey("abc1234", windowOf())).toBe(analyticsCacheKey("abc1234", windowOf()));
   });
 
   it("separates two links", () => {
@@ -68,9 +66,7 @@ describe("quantizeClock", () => {
 
   it("gives every request in one tick the same window", () => {
     const base = Date.UTC(2026, 7, 8, 12, 0, 0);
-    const keys = [0, 3_000, 9_999, 14_999].map((offset) =>
-      quantizeClock(base + offset, 15),
-    );
+    const keys = [0, 3_000, 9_999, 14_999].map((offset) => quantizeClock(base + offset, 15));
     expect(new Set(keys).size).toBe(1);
   });
 

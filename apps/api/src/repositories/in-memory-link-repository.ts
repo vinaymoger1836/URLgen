@@ -83,12 +83,13 @@ export class InMemoryLinkRepository implements LinkRepository {
       ...(patch.targetUrl !== undefined ? { targetUrl: patch.targetUrl } : {}),
       ...(patch.urlHash !== undefined ? { urlHash: patch.urlHash } : {}),
       ...(patch.status !== undefined ? { status: patch.status } : {}),
+      ...(patch.disabledBy !== undefined && patch.disabledBy !== null
+        ? { disabledBy: patch.disabledBy }
+        : {}),
       ...(patch.safeBrowsingVerdict !== undefined
         ? { safeBrowsingVerdict: patch.safeBrowsingVerdict }
         : {}),
-      ...(patch.verdictCheckedAt !== undefined
-        ? { verdictCheckedAt: patch.verdictCheckedAt }
-        : {}),
+      ...(patch.verdictCheckedAt !== undefined ? { verdictCheckedAt: patch.verdictCheckedAt } : {}),
       ...(patch.expiresAt !== undefined && patch.expiresAt !== null
         ? { expiresAt: patch.expiresAt }
         : {}),
@@ -96,6 +97,9 @@ export class InMemoryLinkRepository implements LinkRepository {
 
     if (patch.expiresAt === null) {
       delete updated.expiresAt;
+    }
+    if (patch.disabledBy === null) {
+      delete updated.disabledBy;
     }
 
     this.#records.set(slug, updated);

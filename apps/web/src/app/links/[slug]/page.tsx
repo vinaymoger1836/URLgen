@@ -49,7 +49,7 @@ export default function LinkAnalyticsPage() {
       <div className="rounded-lg border border-hairline bg-surface p-8 text-center">
         <p className="text-sm text-ink">No such link.</p>
         <Link href="/" className="mt-3 inline-block text-xs text-ink-2 underline">
-          Back to your links
+          Back to all links
         </Link>
       </div>
     );
@@ -63,7 +63,7 @@ export default function LinkAnalyticsPage() {
     <div className="space-y-6">
       <div>
         <Link href="/" className="text-xs text-ink-3 hover:text-ink-2">
-          ← Your links
+          ← All links
         </Link>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
@@ -103,9 +103,7 @@ export default function LinkAnalyticsPage() {
         <StatTile
           label="Unique visitors"
           value={data?.totals.visitors ?? "—"}
-          hint={
-            analytics.error === undefined ? "Salted daily hash, never an IP" : "Unavailable"
-          }
+          hint={analytics.error === undefined ? "Salted daily hash, never an IP" : "Unavailable"}
         />
         <StatTile
           label="Top country"
@@ -168,8 +166,8 @@ export default function LinkAnalyticsPage() {
       </div>
 
       <p className="text-xs text-ink-3">
-        Updates every 15 seconds while this tab is visible. Bot traffic is recorded and shown
-        under Device.
+        Updates every 15 seconds while this tab is visible. Bot traffic is recorded and shown under
+        Device.
       </p>
     </div>
   );

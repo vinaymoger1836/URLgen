@@ -45,7 +45,7 @@ describe.skipIf(url === undefined)("RedisAnalyticsCache (integration)", () => {
 
   it("round-trips a payload unchanged", async () => {
     const key = nextKey();
-    const payload = JSON.stringify({ totals: { clicks: 3, visitors: 2 }, note: "üñî\"quoted\"" });
+    const payload = JSON.stringify({ totals: { clicks: 3, visitors: 2 }, note: 'üñî"quoted"' });
 
     await cache.set(key, payload, 30);
 

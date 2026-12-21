@@ -24,7 +24,8 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
 import { fillSeries } from "../analytics/series.js";
 import type { Config } from "../config.js";
-import { resolveOwnerId, sendError } from "../http/helpers.js";
+import { sendError } from "../http/helpers.js";
+import { canRead, identityPolicy, resolveCaller, resolveListOwner } from "../http/identity.js";
 import {
   analyticsCacheKey,
   analyticsTotalsCacheKey,
@@ -53,6 +54,7 @@ export function registerAnalyticsRoutes(
   const { config, repository, store, cache } = options;
   const clock = options.now ?? Date.now;
   const ttlSeconds = config.ANALYTICS_CACHE_TTL_SECONDS;
+  const policy = identityPolicy(config);
 
   app.get<{ Params: { slug: string }; Querystring: Record<string, string> }>(
     "/api/analytics/:slug",
@@ -72,9 +74,14 @@ export function registerAnalyticsRoutes(
       }
 
       const record = await repository.findBySlug(slug);
-      if (record?.ownerId !== resolveOwnerId(request) || record.status === "deleted") {
+      if (
+        record === undefined ||
+        record.status === "deleted" ||
+        !canRead(record.ownerId, resolveCaller(request, policy), policy)
+      ) {
         /* Identical to a genuinely missing slug, so the endpoint cannot be used to
-           discover which slugs exist or who owns them. */
+           discover which slugs exist or who owns them. The one widening is the demo
+           showcase, which is public by design. */
         return sendError(reply, "link_not_found", "No such link");
       }
 
@@ -119,8 +126,24 @@ export function registerAnalyticsRoutes(
       return sendError(reply, "invalid_request", query.error.issues[0]?.message ?? "Invalid query");
     }
 
-    const ownerId = resolveOwnerId(request);
+    const listOwner = resolveListOwner(request.query.scope, resolveCaller(request, policy), policy);
+    if (!listOwner.ok) {
+      return sendError(reply, "invalid_request", listOwner.message);
+    }
+
     const window = resolveAnalyticsWindow(query.data, quantizeClock(clock(), ttlSeconds));
+
+    const ownerId = listOwner.ownerId;
+    if (ownerId === undefined) {
+      /* An anonymous demo visitor owns no links, so there is nothing to total —
+         and no reason to touch Redis or ClickHouse to find that out. */
+      return reply.send(
+        analyticsTotalsResponseSchema.parse({ window: describeWindow(window), items: [] }),
+      );
+    }
+
+    /* Keyed by owner, so every visitor viewing the showcase shares one cache entry
+       — the most-read totals in a demo are the cheapest to serve. */
     const key = analyticsTotalsCacheKey(ownerId, window);
 
     const cached = await readCache(request, cache, key);
@@ -129,9 +152,7 @@ export function registerAnalyticsRoutes(
     }
 
     const page = await repository.listByOwner(ownerId, { limit: TOTALS_LINK_LIMIT });
-    const slugs = page.items
-      .filter((item) => item.status !== "deleted")
-      .map((item) => item.slug);
+    const slugs = page.items.filter((item) => item.status !== "deleted").map((item) => item.slug);
 
     let body: AnalyticsTotalsResponse;
     try {

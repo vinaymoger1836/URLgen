@@ -175,10 +175,7 @@ describe.skipIf(url === undefined)("ClickHouseAnalyticsStore (integration)", () 
       /* 19:00 UTC is already 00:30 the next morning in Kolkata. Bucketing in UTC
          would file it under the 7th and show the viewer traffic on a day they were
          asleep for. */
-      await insert([
-        row({ ts: at(17 * HOUR) }),
-        row({ ts: at(19 * HOUR) }),
-      ]);
+      await insert([row({ ts: at(17 * HOUR) }), row({ ts: at(19 * HOUR) })]);
 
       const data = await store.fetch(
         currentSlug,

@@ -20,6 +20,7 @@ import { useState, type FormEvent } from "react";
 
 import { CopyButton } from "@/components/copy-button";
 import { api, ApiError } from "@/lib/api";
+import { DEMO_MODE, DEMO_SANDBOX_HOURS } from "@/lib/identity";
 
 export interface CreateLinkFormProps {
   onCreated: () => void;
@@ -86,17 +87,25 @@ export function CreateLinkForm({ onCreated }: CreateLinkFormProps) {
         </button>
       </div>
 
-      <button
-        type="button"
-        onClick={() => {
-          setShowOptions((current) => !current);
-        }}
-        className="mt-2 text-xs text-ink-3 hover:text-ink-2"
-      >
-        {showOptions ? "Hide options" : "Custom slug or expiry"}
-      </button>
+      {/* The demo refuses custom slugs and caps expiry server-side, so offering
+          the options would only invite an error. Say what happens instead. */}
+      {DEMO_MODE ? (
+        <p className="mt-2 text-xs text-ink-3">
+          Demo links get a random slug and expire {DEMO_SANDBOX_HOURS} hours after creation.
+        </p>
+      ) : (
+        <button
+          type="button"
+          onClick={() => {
+            setShowOptions((current) => !current);
+          }}
+          className="mt-2 text-xs text-ink-3 hover:text-ink-2"
+        >
+          {showOptions ? "Hide options" : "Custom slug or expiry"}
+        </button>
+      )}
 
-      {showOptions && (
+      {!DEMO_MODE && showOptions && (
         <div className="mt-2 flex flex-col gap-2 sm:flex-row">
           <input
             type="text"

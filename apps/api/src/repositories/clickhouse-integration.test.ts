@@ -167,7 +167,11 @@ describe.skipIf(url === undefined)("ClickHouse analytics schema (integration)", 
   });
 
   it("inserts a whole batch as one block", async () => {
-    await insert([row({ eventId: `${currentSlug}-a` }), row({ eventId: `${currentSlug}-b` }), row({ eventId: `${currentSlug}-c` })]);
+    await insert([
+      row({ eventId: `${currentSlug}-a` }),
+      row({ eventId: `${currentSlug}-b` }),
+      row({ eventId: `${currentSlug}-c` }),
+    ]);
 
     await expect(rawCount()).resolves.toBe(3);
   });
@@ -206,7 +210,10 @@ describe.skipIf(url === undefined)("ClickHouse analytics schema (integration)", 
     it("does not deduplicate two genuinely distinct clicks that look alike", async () => {
       /* Same visitor, same second, same everything except the edge's idempotency
          key — a double-click. Both are real and both must be counted. */
-      await insert([row({ eventId: `${currentSlug}-first` }), row({ eventId: `${currentSlug}-second` })]);
+      await insert([
+        row({ eventId: `${currentSlug}-first` }),
+        row({ eventId: `${currentSlug}-second` }),
+      ]);
 
       await expect(rawCount()).resolves.toBe(2);
     });
@@ -270,9 +277,24 @@ describe.skipIf(url === undefined)("ClickHouse analytics schema (integration)", 
 
     it("breaks the daily rollup down by every dimension the dashboard shows", async () => {
       await insert([
-        row({ eventId: `${currentSlug}-a`, country: "IN", deviceType: "mobile", browser: "Safari" }),
-        row({ eventId: `${currentSlug}-b`, country: "IN", deviceType: "mobile", browser: "Safari" }),
-        row({ eventId: `${currentSlug}-c`, country: "US", deviceType: "desktop", browser: "Chrome" }),
+        row({
+          eventId: `${currentSlug}-a`,
+          country: "IN",
+          deviceType: "mobile",
+          browser: "Safari",
+        }),
+        row({
+          eventId: `${currentSlug}-b`,
+          country: "IN",
+          deviceType: "mobile",
+          browser: "Safari",
+        }),
+        row({
+          eventId: `${currentSlug}-c`,
+          country: "US",
+          deviceType: "desktop",
+          browser: "Chrome",
+        }),
       ]);
 
       const breakdown = await reader.query({

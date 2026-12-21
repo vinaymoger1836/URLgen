@@ -161,6 +161,26 @@ describe.skipIf(endpoint === undefined)("DynamoLinkRepository (integration)", ()
     expect(updated.expiresAt).toBeUndefined();
   });
 
+  it("records who disabled a link, and removes the record on re-enable", async () => {
+    /* The in-memory fake cannot check the SET/REMOVE expression; only DynamoDB can
+       say whether a takedown's provenance actually survives a round trip. */
+    const created = await repository.create({
+      targetUrl: "https://example.com/moderated",
+      ownerId: "alice",
+      urlHash: await urlDedupHash("https://example.com/moderated", "alice"),
+    });
+
+    const disabled = await repository.update(created.slug, {
+      status: "disabled",
+      disabledBy: "operator",
+    });
+    expect(disabled.disabledBy).toBe("operator");
+    expect((await repository.findBySlug(created.slug))?.disabledBy).toBe("operator");
+
+    const enabled = await repository.update(created.slug, { status: "active", disabledBy: null });
+    expect(enabled.disabledBy).toBeUndefined();
+  });
+
   it("lists an owner's links newest first through the owner index", async () => {
     const owner = `lister-${String(Date.now())}`;
     for (const index of [1, 2, 3]) {

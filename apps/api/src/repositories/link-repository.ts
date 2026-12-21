@@ -25,6 +25,8 @@ export interface UpdateLinkPatch {
   /** `null` clears the expiry; `undefined` leaves it untouched. */
   expiresAt?: string | null;
   status?: LinkStatus;
+  /** `null` clears it (on re-enable); `undefined` leaves it untouched. */
+  disabledBy?: "owner" | "operator" | null;
   urlHash?: string;
   safeBrowsingVerdict?: SafeBrowsingVerdictValue;
   verdictCheckedAt?: string;

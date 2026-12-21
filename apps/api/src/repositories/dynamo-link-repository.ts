@@ -154,6 +154,14 @@ export class DynamoLinkRepository implements LinkRepository {
       names["#status"] = "status"; // reserved word in DynamoDB
       values[":status"] = patch.status;
     }
+    if (patch.disabledBy === null) {
+      removes.push("#disabledBy");
+      names["#disabledBy"] = "disabledBy";
+    } else if (patch.disabledBy !== undefined) {
+      sets.push("#disabledBy = :disabledBy");
+      names["#disabledBy"] = "disabledBy";
+      values[":disabledBy"] = patch.disabledBy;
+    }
     if (patch.safeBrowsingVerdict !== undefined) {
       sets.push("#verdict = :verdict");
       names["#verdict"] = "safeBrowsingVerdict";

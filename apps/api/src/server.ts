@@ -33,11 +33,7 @@ import { registerCors } from "./http/cors.js";
 import { registerSecurityHeaders } from "./http/security-headers.js";
 import { createDocumentClient } from "./repositories/dynamo-client.js";
 import { DynamoLinkRepository } from "./repositories/dynamo-link-repository.js";
-import {
-  CloudflareEdgeCache,
-  NoopEdgeCache,
-  type EdgeCache,
-} from "./repositories/edge-cache.js";
+import { CloudflareEdgeCache, NoopEdgeCache, type EdgeCache } from "./repositories/edge-cache.js";
 import type { LinkRepository } from "./repositories/link-repository.js";
 import {
   InMemoryRateLimiter,
@@ -109,6 +105,18 @@ export function buildServer(
     /* Link creation payloads are tiny; refuse anything that clearly is not one. */
     bodyLimit: 16 * 1024,
   });
+
+  if (config.DEMO_MODE) {
+    app.log.info(
+      { showcaseOwner: config.DEMO_SHOWCASE_OWNER, sandboxTtlHours: config.DEMO_SANDBOX_TTL_HOURS },
+      "demo mode on — visitors act as sandbox owners and may read the showcase",
+    );
+    if (config.ADMIN_API_TOKEN === undefined) {
+      app.log.warn(
+        "DEMO_MODE without ADMIN_API_TOKEN — nobody can create showcase links, so the showcase stays empty",
+      );
+    }
+  }
 
   registerCors(app, config.CORS_ORIGINS);
   registerSecurityHeaders(app, { production: config.NODE_ENV === "production" });

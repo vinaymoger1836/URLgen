@@ -158,6 +158,8 @@ async function checkOne(
 
   const updated = await repository.update(record.slug, {
     status: "disabled",
+    /* An operator action, so the owner cannot re-enable it. */
+    disabledBy: "operator",
     safeBrowsingVerdict: verdict,
     verdictCheckedAt: checkedAt,
   });

@@ -12,24 +12,6 @@ import {
 } from "@urlgen/shared";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
-/**
- * Placeholder identity.
- *
- * Phase 1 has no authentication, but ownership is baked into the data model from
- * the start (dedup is owner-scoped, links list per owner) because retrofitting it
- * later would mean rewriting the keys. Real authentication replaces this header;
- * nothing else has to change.
- */
-const OWNER_HEADER = "x-owner-id";
-const DEFAULT_OWNER = "public";
-const OWNER_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
-
-export function resolveOwnerId(request: FastifyRequest): string {
-  const header = request.headers[OWNER_HEADER];
-  const value = Array.isArray(header) ? header[0] : header;
-  return typeof value === "string" && OWNER_PATTERN.test(value) ? value : DEFAULT_OWNER;
-}
-
 /** Sends the standard error envelope with the status mapped from the code. */
 export function sendError(reply: FastifyReply, code: ErrorCode, message: string): FastifyReply {
   return reply.code(ERROR_STATUS[code]).send(apiError(code, message));

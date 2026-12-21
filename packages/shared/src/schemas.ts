@@ -100,6 +100,17 @@ export const linkRecordSchema = z.object({
    */
   safeBrowsingVerdict: safeBrowsingVerdictSchema.optional(),
   verdictCheckedAt: timestampSchema.optional(),
+  /**
+   * Who disabled the link, when it is disabled.
+   *
+   * Without this an owner could undo a takedown: an operator (or the Safe Browsing
+   * re-scan) disables a phishing link, and its owner `PATCH`es the status straight
+   * back to `active`. Only an owner-disabled link can be re-enabled by its owner.
+   * A disabled link with no value predates the field and is treated as operator-
+   * disabled — failing closed, because the alternative fails open on exactly the
+   * links moderation acted on.
+   */
+  disabledBy: z.enum(["owner", "operator"]).optional(),
 });
 
 /**
@@ -120,10 +131,13 @@ export const linkSummarySchema = linkRecordSchema.omit({ urlHash: true });
  * concluded — and publishing them would let anyone with a link probe the scanner's
  * coverage: which URLs have been checked, how stale the check is, and by
  * inference which destinations are worth trying before the next sweep.
+ * `disabledBy` is dropped for the same reason: it is moderation state, and the
+ * owner learns what they need from the refusal when they try to re-enable.
  */
 export const linkResponseSchema = linkSummarySchema.omit({
   safeBrowsingVerdict: true,
   verdictCheckedAt: true,
+  disabledBy: true,
 });
 
 /**

@@ -38,7 +38,8 @@ class RecordingEdgeCache implements EdgeCache {
 }
 
 class CollectingLogger implements RescanLogger {
-  public readonly lines: { level: string; details: Record<string, unknown>; message: string }[] = [];
+  public readonly lines: { level: string; details: Record<string, unknown>; message: string }[] =
+    [];
 
   public info(details: Record<string, unknown>, message: string): void {
     this.lines.push({ level: "info", details, message });
@@ -68,7 +69,12 @@ beforeEach(() => {
 });
 
 async function seed(slug: string, targetUrl: string): Promise<void> {
-  await repository.create({ targetUrl, ownerId: "alice", urlHash: `hash-${slug}`, customSlug: slug });
+  await repository.create({
+    targetUrl,
+    ownerId: "alice",
+    urlHash: `hash-${slug}`,
+    customSlug: slug,
+  });
 }
 
 function run(options: Partial<Parameters<typeof rescanLinks>[0]> = {}) {
@@ -91,6 +97,15 @@ describe("rescanLinks", () => {
 
     expect(summary.disabled).toBe(1);
     expect((await repository.findBySlug("gonebad"))?.status).toBe("disabled");
+  });
+
+  it("records the disable as an operator action, so the owner cannot undo it", async () => {
+    await seed("gonebad", "https://was-fine.example/");
+    checker.verdicts.set("https://was-fine.example/", "malicious");
+
+    await run();
+
+    expect((await repository.findBySlug("gonebad"))?.disabledBy).toBe("operator");
   });
 
   it("overwrites the edge entry with the disabled tombstone", async () => {

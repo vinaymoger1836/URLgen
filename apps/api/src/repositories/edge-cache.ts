@@ -113,7 +113,10 @@ export class CloudflareEdgeCache implements EdgeCache {
 
     /* The body can name the failing field, but it can also echo request details.
        Only the status crosses into our logs. */
-    throw new EdgeCacheError(`Cloudflare KV returned ${response.status.toString()}`, response.status);
+    throw new EdgeCacheError(
+      `Cloudflare KV returned ${response.status.toString()}`,
+      response.status,
+    );
   }
 }
 

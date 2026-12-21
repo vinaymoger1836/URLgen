@@ -17,13 +17,14 @@ import {
 import type { FastifyInstance, FastifyRequest } from "fastify";
 
 import type { Config } from "../config.js";
+import { isExpired, sendError, shortUrlFor, toKvLinkValue } from "../http/helpers.js";
 import {
-  isExpired,
-  resolveOwnerId,
-  sendError,
-  shortUrlFor,
-  toKvLinkValue,
-} from "../http/helpers.js";
+  canRead,
+  identityPolicy,
+  resolveCaller,
+  resolveListOwner,
+  sandboxExpiryCap,
+} from "../http/identity.js";
 import { clientIp, enforceRateLimit } from "../http/rate-limit.js";
 import type { EdgeCache } from "../repositories/edge-cache.js";
 import type { RateLimiter } from "../repositories/rate-limiter.js";
@@ -67,8 +68,19 @@ export interface LinkRoutesOptions {
 export function registerLinkRoutes(app: FastifyInstance, options: LinkRoutesOptions): void {
   const { config, repository, safetyChecker, edgeCache, rateLimiter } = options;
   const ownHosts = [config.SHORT_DOMAIN];
+  const policy = identityPolicy(config);
 
   app.post("/api/links", async (request, reply) => {
+    const caller = resolveCaller(request, policy);
+    if (caller.ownerId === undefined) {
+      return sendError(
+        reply,
+        "unauthorized",
+        "Creating links in the demo needs a sandbox identity — reload the dashboard",
+      );
+    }
+    const ownerId = caller.ownerId;
+
     /* Limits run before anything else in the handler — before validation, before
        the safety assessment, and well before the two DynamoDB round trips and the
        outbound Safe Browsing call further down. A limiter that only refuses after
@@ -85,7 +97,7 @@ export function registerLinkRoutes(app: FastifyInstance, options: LinkRoutesOpti
       },
       {
         dimension: "create:owner",
-        identity: resolveOwnerId(request),
+        identity: ownerId,
         rule: {
           limit: config.RATE_LIMIT_CREATE_PER_OWNER,
           windowMs: config.RATE_LIMIT_CREATE_PER_OWNER_WINDOW_SECONDS * 1000,
@@ -112,11 +124,30 @@ export function registerLinkRoutes(app: FastifyInstance, options: LinkRoutesOpti
     if (!parsed.success) {
       return sendError(reply, "invalid_request", parsed.error.issues[0]?.message ?? "Invalid body");
     }
-    const { url, customSlug, expiresAt } = parsed.data;
+    const { url, customSlug } = parsed.data;
+    const now = Date.now();
 
-    if (expiresAt !== undefined && Date.parse(expiresAt) <= Date.now()) {
+    if (parsed.data.expiresAt !== undefined && Date.parse(parsed.data.expiresAt) <= now) {
       return sendError(reply, "invalid_request", "expiresAt must be in the future");
     }
+
+    if (caller.restricted && customSlug !== undefined) {
+      return sendError(reply, "invalid_request", "Custom slugs are not available in the demo");
+    }
+
+    /* A restricted caller's link always expires, at the requested time or at the
+       sandbox cap, whichever is sooner. Silently shortening a later request rather
+       than refusing it: the response carries the real expiry, and a visitor trying
+       the demo should get a working link, not an error about a limit they never
+       knew existed. */
+    const expiresAt = caller.restricted
+      ? new Date(
+          Math.min(
+            parsed.data.expiresAt === undefined ? Infinity : Date.parse(parsed.data.expiresAt),
+            sandboxExpiryCap(now, policy),
+          ),
+        ).toISOString()
+      : parsed.data.expiresAt;
 
     const verdict = await safetyChecker.check(url);
     if (verdict === "malicious") {
@@ -124,7 +155,6 @@ export function registerLinkRoutes(app: FastifyInstance, options: LinkRoutesOpti
       return sendError(reply, "unsafe_url", "That destination was flagged as unsafe");
     }
 
-    const ownerId = resolveOwnerId(request);
     const urlHash = await urlDedupHash(url, ownerId);
 
     /* Deduplicate before allocating: the same owner shortening the same URL twice
@@ -171,14 +201,17 @@ export function registerLinkRoutes(app: FastifyInstance, options: LinkRoutesOpti
   });
 
   app.get<{ Params: { slug: string } }>("/api/links/:slug", async (request, reply) => {
-    const record = await loadOwnedLink(repository, request.params.slug, resolveOwnerId(request));
-    if (record === undefined) {
+    const caller = resolveCaller(request, policy);
+    const record = await loadLink(repository, request.params.slug);
+    /* Read access is wider than write access: in demo mode anyone may look at a
+       showcase link. Everything else is the caller's own or a 404. */
+    if (record === undefined || !canRead(record.ownerId, caller, policy)) {
       return sendError(reply, "link_not_found", "No such link");
     }
     return reply.send(toResponse(record, config.SHORT_DOMAIN));
   });
 
-  app.get<{ Querystring: { limit?: string; cursor?: string } }>(
+  app.get<{ Querystring: { limit?: string; cursor?: string; scope?: string } }>(
     "/api/links",
     async (request, reply) => {
       const rawLimit = request.query.limit;
@@ -187,7 +220,21 @@ export function registerLinkRoutes(app: FastifyInstance, options: LinkRoutesOpti
         return sendError(reply, "invalid_request", "limit must be an integer between 1 and 100");
       }
 
-      const page = await repository.listByOwner(resolveOwnerId(request), {
+      const listOwner = resolveListOwner(
+        request.query.scope,
+        resolveCaller(request, policy),
+        policy,
+      );
+      if (!listOwner.ok) {
+        return sendError(reply, "invalid_request", listOwner.message);
+      }
+      if (listOwner.ownerId === undefined) {
+        /* An anonymous demo visitor owns nothing. An empty list rather than a 401,
+           because the dashboard renders this before it has minted an identity. */
+        return reply.send({ items: [] });
+      }
+
+      const page = await repository.listByOwner(listOwner.ownerId, {
         ...(limit !== undefined ? { limit } : {}),
         ...(request.query.cursor !== undefined ? { cursor: request.query.cursor } : {}),
       });
@@ -207,9 +254,13 @@ export function registerLinkRoutes(app: FastifyInstance, options: LinkRoutesOpti
       return sendError(reply, "invalid_request", parsed.error.issues[0]?.message ?? "Invalid body");
     }
 
-    const ownerId = resolveOwnerId(request);
-    const existing = await loadOwnedLink(repository, request.params.slug, ownerId);
-    if (existing === undefined) {
+    const caller = resolveCaller(request, policy);
+    const ownerId = caller.ownerId;
+    const existing =
+      ownerId === undefined
+        ? undefined
+        : await loadOwnedLink(repository, request.params.slug, ownerId);
+    if (ownerId === undefined || existing === undefined) {
       return sendError(reply, "link_not_found", "No such link");
     }
 
@@ -242,11 +293,39 @@ export function registerLinkRoutes(app: FastifyInstance, options: LinkRoutesOpti
       if (parsed.data.expiresAt !== null && Date.parse(parsed.data.expiresAt) <= Date.now()) {
         return sendError(reply, "invalid_request", "expiresAt must be in the future");
       }
+      /* Refused rather than clamped, unlike on create: here the caller is
+         deliberately trying to move an expiry, and quietly doing something else
+         would leave them believing a change happened that did not. */
+      if (caller.restricted) {
+        const cap = sandboxExpiryCap(Date.parse(existing.createdAt), policy);
+        if (parsed.data.expiresAt === null || Date.parse(parsed.data.expiresAt) > cap) {
+          return sendError(
+            reply,
+            "invalid_request",
+            `Demo links expire at most ${String(config.DEMO_SANDBOX_TTL_HOURS)} hours after they were created`,
+          );
+        }
+      }
       patch.expiresAt = parsed.data.expiresAt;
     }
 
     if (parsed.data.status !== undefined) {
+      const operatorDisabled = existing.status === "disabled" && existing.disabledBy !== "owner";
+      if (operatorDisabled && parsed.data.status === "active") {
+        return sendError(
+          reply,
+          "forbidden",
+          "This link was disabled by moderation and cannot be re-enabled by its owner",
+        );
+      }
       patch.status = parsed.data.status;
+      /* An owner disabling an operator-disabled link must not downgrade it to
+         owner-disabled — that would be a two-step route to re-enabling it. */
+      if (parsed.data.status === "disabled" && !operatorDisabled) {
+        patch.disabledBy = "owner";
+      } else if (parsed.data.status === "active") {
+        patch.disabledBy = null;
+      }
     }
 
     try {
@@ -270,7 +349,11 @@ export function registerLinkRoutes(app: FastifyInstance, options: LinkRoutesOpti
   });
 
   app.delete<{ Params: { slug: string } }>("/api/links/:slug", async (request, reply) => {
-    const existing = await loadOwnedLink(repository, request.params.slug, resolveOwnerId(request));
+    const ownerId = resolveCaller(request, policy).ownerId;
+    const existing =
+      ownerId === undefined
+        ? undefined
+        : await loadOwnedLink(repository, request.params.slug, ownerId);
     if (existing === undefined) {
       /* Idempotent: deleting an already-deleted link is not an error, but we do
          not confirm the existence of another owner's slug either. */
@@ -337,14 +420,17 @@ async function loadOwnedLink(
   slug: string,
   ownerId: string,
 ): Promise<LinkRecord | undefined> {
+  const record = await loadLink(repository, slug);
+  return record?.ownerId === ownerId ? record : undefined;
+}
+
+/** Loads a live (not deleted) link by slug, whoever owns it. */
+async function loadLink(repository: LinkRepository, slug: string): Promise<LinkRecord | undefined> {
   if (!isWellFormedSlug(slug)) {
     return undefined;
   }
   const record = await repository.findBySlug(slug);
-  if (record?.ownerId !== ownerId || record.status === "deleted") {
-    return undefined;
-  }
-  return record;
+  return record === undefined || record.status === "deleted" ? undefined : record;
 }
 
 /**

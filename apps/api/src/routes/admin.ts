@@ -125,7 +125,12 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRoutesOp
 
     let updated: LinkRecord;
     try {
-      updated = await repository.update(slug, { status });
+      /* Recorded as an operator action, which is what stops the owner from
+         `PATCH`ing a takedown straight back to active. Enable clears it. */
+      updated = await repository.update(slug, {
+        status,
+        disabledBy: status === "disabled" ? "operator" : null,
+      });
     } catch (error) {
       if (error instanceof LinkNotFoundError) {
         return sendError(reply, "link_not_found", "No such link");

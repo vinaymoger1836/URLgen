@@ -7,8 +7,9 @@
  *
  * The browser calls the origin directly (`NEXT_PUBLIC_API_BASE`), which is what the
  * CORS allowlist on the API exists for. Identity is the `x-owner-id` header, the
- * same placeholder the API has used since Phase 1; real authentication replaces
- * this one header and nothing else.
+ * same placeholder the API has used since Phase 1 — in demo mode, a per-browser
+ * sandbox id (see `identity.ts`). Real authentication replaces this one header and
+ * nothing else.
  */
 
 import {
@@ -24,8 +25,9 @@ import {
   type LinkListResponse,
 } from "@urlgen/shared";
 
+import { currentOwnerId } from "./identity";
+
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:3001";
-const OWNER_ID = process.env.NEXT_PUBLIC_OWNER_ID ?? "public";
 
 /**
  * A failed request, carrying the API's stable error code.
@@ -66,7 +68,7 @@ async function request<T>(
     response = await fetch(`${API_BASE}${path}`, {
       ...init,
       headers: {
-        "x-owner-id": OWNER_ID,
+        "x-owner-id": currentOwnerId(),
         ...(init.body !== undefined ? { "content-type": "application/json" } : {}),
         ...init.headers,
       },
@@ -77,7 +79,9 @@ async function request<T>(
     });
   } catch (error) {
     throw new ApiError(
-      error instanceof Error ? `Could not reach the API: ${error.message}` : "Could not reach the API",
+      error instanceof Error
+        ? `Could not reach the API: ${error.message}`
+        : "Could not reach the API",
       0,
     );
   }
@@ -198,6 +202,19 @@ export const api = {
 
   totals(query: AnalyticsQueryInput): Promise<AnalyticsTotalsResponse> {
     return request(`/api/analytics?${analyticsSearch(query)}`, analyticsTotalsResponseSchema);
+  },
+
+  /** The demo's public, read-only showcase links. Demo mode only. */
+  listShowcase(): Promise<LinkListResponse> {
+    return request("/api/links?scope=showcase", linkListResponseSchema);
+  },
+
+  /** Click totals for the showcase links. Demo mode only. */
+  showcaseTotals(query: AnalyticsQueryInput): Promise<AnalyticsTotalsResponse> {
+    return request(
+      `/api/analytics?scope=showcase&${analyticsSearch(query)}`,
+      analyticsTotalsResponseSchema,
+    );
   },
 };
 

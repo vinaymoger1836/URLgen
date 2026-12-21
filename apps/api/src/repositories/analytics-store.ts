@@ -287,11 +287,7 @@ export class ClickHouseAnalyticsStore implements AnalyticsStore {
   }
 
   /** Runs a query and parses every row — ClickHouse is a boundary like any other. */
-  async #query<Row>(
-    schema: z.ZodType<Row>,
-    query: string,
-    params: QueryParams,
-  ): Promise<Row[]> {
+  async #query<Row>(schema: z.ZodType<Row>, query: string, params: QueryParams): Promise<Row[]> {
     const result = await this.#client.query({
       query,
       query_params: params,

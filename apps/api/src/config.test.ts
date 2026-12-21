@@ -162,6 +162,29 @@ describe("loadConfig", () => {
       expect((error as ConfigError).message).not.toContain(leaked);
     }
   });
+
+  describe("demo mode", () => {
+    it("is off by default, with a showcase owner and a 24-hour sandbox ready", () => {
+      const config = loadConfig({});
+      expect(config.DEMO_MODE).toBe(false);
+      expect(config.DEMO_SHOWCASE_OWNER).toBe("showcase");
+      expect(config.DEMO_SANDBOX_TTL_HOURS).toBe(24);
+    });
+
+    it("refuses a sandbox-shaped showcase owner, which a visitor could have minted", () => {
+      expect(() =>
+        loadConfig({ DEMO_SHOWCASE_OWNER: "sandbox-0f8fad5b-d9cb-469f-a165-70867728950e" }),
+      ).toThrow(/DEMO_SHOWCASE_OWNER/);
+    });
+
+    it("refuses a showcase owner that could never arrive in the header", () => {
+      expect(() => loadConfig({ DEMO_SHOWCASE_OWNER: "show case" })).toThrow(/DEMO_SHOWCASE_OWNER/);
+    });
+
+    it("bounds the sandbox lifetime to at most a week", () => {
+      expect(() => loadConfig({ DEMO_SANDBOX_TTL_HOURS: "200" })).toThrow(/DEMO_SANDBOX_TTL_HOURS/);
+    });
+  });
 });
 
 describe("redactConfig", () => {

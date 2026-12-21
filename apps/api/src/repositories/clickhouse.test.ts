@@ -43,9 +43,7 @@ describe("clickBatchToken", () => {
 
   it("does not collide when ids concatenate ambiguously", () => {
     /* Without the separator, ["ab","c"] and ["a","bc"] would hash identically. */
-    expect(clickBatchToken([row("ab"), row("c")])).not.toBe(
-      clickBatchToken([row("a"), row("bc")]),
-    );
+    expect(clickBatchToken([row("ab"), row("c")])).not.toBe(clickBatchToken([row("a"), row("bc")]));
   });
 
   it("depends on nothing but the rows", () => {

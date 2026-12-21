@@ -3,13 +3,13 @@
 The production setup costs nothing. Every hostname is a free one, and every service is on a
 free plan or runs on AWS credits.
 
-| Piece | Address | Runs on |
-|---|---|---|
-| Short links | `https://urlgen.<sub>.workers.dev/<slug>` | Cloudflare Workers + KV (free plan) |
-| Dashboard | `https://urlgen-<name>.vercel.app` | Vercel (Hobby) |
-| API / origin | `https://urlgen-<name>.duckdns.org` | AWS EC2 + Docker Compose, Caddy for HTTPS |
-| Source of truth | DynamoDB `urlgen-links`, ap-south-1 | AWS (always-free 25 RCU / 25 WCU) |
-| Code + CI/CD | public GitHub repo | GitHub Actions (free for public repos) |
+| Piece           | Address                                   | Runs on                                   |
+| --------------- | ----------------------------------------- | ----------------------------------------- |
+| Short links     | `https://urlgen.<sub>.workers.dev/<slug>` | Cloudflare Workers + KV (free plan)       |
+| Dashboard       | `https://urlgen-<name>.vercel.app`        | Vercel (Hobby)                            |
+| API / origin    | `https://urlgen-<name>.duckdns.org`       | AWS EC2 + Docker Compose, Caddy for HTTPS |
+| Source of truth | DynamoDB `urlgen-links`, ap-south-1       | AWS (always-free 25 RCU / 25 WCU)         |
+| Code + CI/CD    | public GitHub repo                        | GitHub Actions (free for public repos)    |
 
 Placeholders used throughout: `<you>` = GitHub username, `<name>` = your DuckDNS subdomain
 suffix, `<sub>` = your workers.dev subdomain, `<account-id>` = 12-digit AWS account id,
@@ -43,13 +43,13 @@ true since AWS changed its free tier in July 2025; check what your account got u
 Approximate monthly burn in ap-south-1 at on-demand prices. **Confirm against the console**,
 because prices change:
 
-| | t3.micro (1 GB) | t3.small (2 GB) |
-|---|---|---|
-| Instance, 24/7 | ~$8.2 | ~$16.4 |
-| Public IPv4 | ~$3.6 | ~$3.6 |
-| 20 GB gp3 disk | ~$1.8 | ~$1.8 |
-| **Per month** | **~$13.6** | **~$21.8** |
-| 6 months | ~$82 | ~$131 |
+|                | t3.micro (1 GB) | t3.small (2 GB) |
+| -------------- | --------------- | --------------- |
+| Instance, 24/7 | ~$8.2           | ~$16.4          |
+| Public IPv4    | ~$3.6           | ~$3.6           |
+| 20 GB gp3 disk | ~$1.8           | ~$1.8           |
+| **Per month**  | **~$13.6**      | **~$21.8**      |
+| 6 months       | ~$82            | ~$131           |
 
 **Rule:** if your total credits are **≥ $140**, use **t3.small**: ClickHouse is much happier
 with 2 GB. With only $100, use **t3.micro**; Part B tunes the memory caps for it.
@@ -59,6 +59,7 @@ with 2 GB. With only $100, use **t3.micro**; Part B tunes the memory caps for it
 ## Part A — Accounts (you, ~1 hour, no code needed)
 
 ### A1. Harden the AWS account
+
 1. Sign in as root. Open **IAM → Dashboard → Add MFA** and add an authenticator app for root.
 2. **IAM → Users → Create user**, named `<you>-admin`. Tick **Provide user access to the AWS
    Management Console** and attach the **AdministratorAccess** policy.
@@ -68,25 +69,30 @@ with 2 GB. With only $100, use **t3.micro**; Part B tunes the memory caps for it
    assumes it.
 
 ### A2. Budget alarm
+
 1. **Billing and Cost Management → Budgets → Create budget → Use a template → Zero spend
    budget**. Enter your email and create it.
 2. Bookmark **Billing → Credits**. It shows how many credits are left.
 
 ### A3. Cloudflare
+
 1. Sign up at dash.cloudflare.com (free) and verify your email.
 2. **Workers & Pages** → when asked, choose your **workers.dev subdomain**. Pick something
    short; it becomes `<sub>` in every short link.
 
 ### A4. DuckDNS (the origin's free hostname)
+
 1. Go to duckdns.org and sign in with GitHub.
-2. Under *domains*, type `urlgen-<name>` and click **add domain**. Leave the IP as it is; the
+2. Under _domains_, type `urlgen-<name>` and click **add domain**. Leave the IP as it is; the
    server updates it itself.
 3. The **token** at the top of the page is a secret. You will put it in SSM in step C3 and
    nowhere else.
 
 ### A5. Google Safe Browsing key (strongly recommended for demo mode)
+
 Demo mode lets strangers create links. The key is what stops a phishing URL from being
 shortened on your domain.
+
 1. Go to console.cloud.google.com and create a project named `urlgen`.
 2. **APIs & Services → Library → "Safe Browsing API" → Enable**.
 3. **Credentials → Create credentials → API key**. Click the new key, then under **API
@@ -95,6 +101,7 @@ shortened on your domain.
    open, and the rate limits plus 24-hour sandbox expiry still apply.
 
 ### A6. Vercel
+
 Sign up at vercel.com **with GitHub** (Hobby plan). Don't import anything yet.
 
 ---
@@ -125,7 +132,9 @@ Sign up at vercel.com **with GitHub** (Hobby plan). Don't import anything yet.
 ## Part C — AWS resources
 
 ### C1. DynamoDB table (CloudShell, no access keys needed)
+
 CloudShell is a free browser terminal that is already signed in as you.
+
 1. Click the **CloudShell** icon (`>_`) in the console's top bar. Region must be ap-south-1.
 2. Run:
    ```bash
@@ -141,8 +150,10 @@ CloudShell is a free browser terminal that is already signed in as you.
    - TTL **on**, attribute `ttl`.
 
 ### C2. IAM role for the server
+
 The server reaches DynamoDB and its config through this role, so no AWS key ever sits on the
 box.
+
 1. **IAM → Roles → Create role → AWS service → EC2 → Next**.
 2. Attach **AmazonSSMManagedInstanceCore**. It lets you open a shell from the browser, so no
    SSH port is needed.
@@ -157,8 +168,12 @@ box.
          "Sid": "LinksTable",
          "Effect": "Allow",
          "Action": [
-           "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem",
-           "dynamodb:DeleteItem", "dynamodb:Query", "dynamodb:Scan"
+           "dynamodb:GetItem",
+           "dynamodb:PutItem",
+           "dynamodb:UpdateItem",
+           "dynamodb:DeleteItem",
+           "dynamodb:Query",
+           "dynamodb:Scan"
          ],
          "Resource": [
            "arn:aws:dynamodb:ap-south-1:*:table/urlgen-links",
@@ -176,9 +191,11 @@ box.
    ```
 
 ### C3. Secrets and config in SSM Parameter Store
+
 Standard parameters are free. Everything lives under `/urlgen/prod/`.
 
 **Generated secrets.** Create them in CloudShell; the values are never displayed:
+
 ```bash
 gen() { openssl rand -base64 48 | tr '+/' '-_' | tr -d '=\n' | cut -c1-48; }
 for n in INTERNAL_API_TOKEN ADMIN_API_TOKEN VISITOR_HASH_SALT CLICKHOUSE_PASSWORD; do
@@ -193,43 +210,47 @@ aws ssm put-parameter --name /urlgen/prod/DUCKDNS_DOMAIN --type String --value "
 **Secrets you got from other sites.** Add them in the console: **Systems Manager → Parameter
 Store → Create parameter → Type: SecureString**, then paste the value:
 
-| Name | Value from |
-|---|---|
-| `/urlgen/prod/DUCKDNS_TOKEN` | A4 |
+| Name                                 | Value from                  |
+| ------------------------------------ | --------------------------- |
+| `/urlgen/prod/DUCKDNS_TOKEN`         | A4                          |
 | `/urlgen/prod/SAFE_BROWSING_API_KEY` | A5 (skip if you skipped A5) |
 
 `CLOUDFLARE_*`, `SHORT_DOMAIN` and `CORS_ORIGINS` are added later, in D5 and F1, once those
 values exist.
 
 ### C4. Security group
+
 **EC2 → Security Groups → Create security group**, named `urlgen-web`, in the default VPC.
 Add these inbound rules:
 
-| Type | Port | Source | Why |
-|---|---|---|---|
-| HTTP | 80 | 0.0.0.0/0 and ::/0 | Let's Encrypt validation; Caddy redirects everything else to HTTPS |
-| HTTPS | 443 | 0.0.0.0/0 and ::/0 | The API, for the browser dashboard and the Worker |
+| Type  | Port | Source             | Why                                                                |
+| ----- | ---- | ------------------ | ------------------------------------------------------------------ |
+| HTTP  | 80   | 0.0.0.0/0 and ::/0 | Let's Encrypt validation; Caddy redirects everything else to HTTPS |
+| HTTPS | 443  | 0.0.0.0/0 and ::/0 | The API, for the browser dashboard and the Worker                  |
 
 **No SSH rule.** Redis (6379), ClickHouse (8123) and the API (3001) are never opened; they are
 reachable only inside Docker's network.
 
 ### C5. Launch the instance
+
 **EC2 → Instances → Launch instance**:
+
 1. **Name:** `urlgen-origin`
 2. **AMI:** Ubuntu Server 24.04 LTS, **64-bit (x86)**
-3. **Instance type:** `t3.small` or `t3.micro`, following the rule in *How the money works*
-4. **Key pair:** *Proceed without a key pair*. You connect through Session Manager.
-5. **Network settings → Edit:** default VPC, **Auto-assign public IP: Enable**, *Select
-   existing security group* → `urlgen-web`
+3. **Instance type:** `t3.small` or `t3.micro`, following the rule in _How the money works_
+4. **Key pair:** _Proceed without a key pair_. You connect through Session Manager.
+5. **Network settings → Edit:** default VPC, **Auto-assign public IP: Enable**, _Select
+   existing security group_ → `urlgen-web`
 6. **Storage:** 20 GiB **gp3**
 7. **Advanced details:**
    - **IAM instance profile:** `urlgen-origin-role`
-   - **Credit specification: Standard.** ⚠️ t3 defaults to *Unlimited*, which bills extra
+   - **Credit specification: Standard.** ⚠️ t3 defaults to _Unlimited_, which bills extra
      for sustained CPU.
    - **Metadata version:** V2 only (token required)
 8. **Launch**, then copy the **instance id** (`i-…`).
 
 ### C6. First boot (⏳ Part B)
+
 1. Wait about 3 minutes, then **EC2 → urlgen-origin → Connect → Session Manager → Connect**.
    A shell opens in the browser.
 2. Run:
@@ -267,15 +288,15 @@ reachable only inside Docker's network.
    `urlgen-edge`).
 5. Let the origin invalidate the edge cache:
    - Go to **My Profile → API Tokens → Create Token → Custom token**, named `urlgen-origin-kv`.
-     Grant **Account → Workers KV Storage → Edit**, with Account Resources set to *Include →
-     your account*. **That one permission and nothing else.**
+     Grant **Account → Workers KV Storage → Edit**, with Account Resources set to _Include →
+     your account_. **That one permission and nothing else.**
    - Add three SSM SecureStrings:
 
-     | Name | Value |
-     |---|---|
-     | `/urlgen/prod/CLOUDFLARE_API_TOKEN` | that token |
-     | `/urlgen/prod/CLOUDFLARE_ACCOUNT_ID` | from **Workers & Pages** overview, right sidebar |
-     | `/urlgen/prod/CLOUDFLARE_KV_NAMESPACE_ID` | the **non-preview** id from step 2 |
+     | Name                                      | Value                                            |
+     | ----------------------------------------- | ------------------------------------------------ |
+     | `/urlgen/prod/CLOUDFLARE_API_TOKEN`       | that token                                       |
+     | `/urlgen/prod/CLOUDFLARE_ACCOUNT_ID`      | from **Workers & Pages** overview, right sidebar |
+     | `/urlgen/prod/CLOUDFLARE_KV_NAMESPACE_ID` | the **non-preview** id from step 2               |
 
    All three or none: the API refuses to start with a partial set.
 
@@ -289,12 +310,13 @@ reachable only inside Docker's network.
 3. **Settings → Node.js Version:** 24.x.
 4. **Environment Variables** (⏳ Part B finalizes this list):
 
-   | Name | Value |
-   |---|---|
-   | `NEXT_PUBLIC_API_BASE` | `https://urlgen-<name>.duckdns.org` |
-   | `NEXT_PUBLIC_SHORT_DOMAIN` | `urlgen.<sub>.workers.dev` |
+   | Name                       | Value                               |
+   | -------------------------- | ----------------------------------- |
+   | `NEXT_PUBLIC_API_BASE`     | `https://urlgen-<name>.duckdns.org` |
+   | `NEXT_PUBLIC_SHORT_DOMAIN` | `urlgen.<sub>.workers.dev`          |
 
    These are compiled into the browser bundle, **so they must never hold a secret**.
+
 5. **Deploy**, then note the URL, `https://urlgen-<name>.vercel.app`.
 6. If the install fails on the pnpm version, add the environment variable
    `ENABLE_EXPERIMENTAL_COREPACK=1` and redeploy.
@@ -304,17 +326,19 @@ reachable only inside Docker's network.
 ## Part F — Wire it together and verify
 
 ### F1. Add the last two settings
+
 Add these SSM parameters as Type **String**:
 
-| Name | Value |
-|---|---|
-| `/urlgen/prod/SHORT_DOMAIN` | `urlgen.<sub>.workers.dev` |
+| Name                        | Value                                                         |
+| --------------------------- | ------------------------------------------------------------- |
+| `/urlgen/prod/SHORT_DOMAIN` | `urlgen.<sub>.workers.dev`                                    |
 | `/urlgen/prod/CORS_ORIGINS` | `https://urlgen-<name>.vercel.app` (exact, no trailing slash) |
 
 Then restart the stack from the Session Manager shell:
 `sudo bash /opt/urlgen/src/infra/deploy/deploy.sh`
 
 ### F2. Smoke test
+
 - [ ] `curl https://urlgen-<name>.duckdns.org/health` returns 200
 - [ ] Dashboard loads, with no CORS errors in the browser console
 - [ ] Create a link on the dashboard and open the short URL. You get a 302 to the target.
@@ -324,6 +348,7 @@ Then restart the stack from the Session Manager shell:
 - [ ] `curl -I https://urlgen.<sub>.workers.dev/doesnotexist` returns 404 with the branded page
 
 ### F3. Measure (closes Phase 2's outstanding deliverable)
+
 k6 from your machine (India) plus a GitHub Actions runner (US) gives p50/p95 from two real
 geographies. Claude writes the script; the numbers go into `CLAUDE.md` and the README.
 
@@ -332,6 +357,7 @@ geographies. Claude writes the script; the numbers go into `CLAUDE.md` and the R
 ## Part G — CI/CD with no long-lived keys (⏳ Part B for the workflows)
 
 ### G1. GitHub → AWS trust (OIDC)
+
 1. **IAM → Identity providers → Add provider → OpenID Connect.**
    Provider URL `https://token.actions.githubusercontent.com`, audience `sts.amazonaws.com`.
 2. **IAM → Roles → Create role → Web identity.** Choose that provider and audience, then set
@@ -362,22 +388,25 @@ geographies. Claude writes the script; the numbers go into `CLAUDE.md` and the R
    The role can run a command on that one instance and do nothing else in the account.
 
 ### G2. A second Cloudflare token, for CI only
+
 **My Profile → API Tokens → Create Token → template "Edit Cloudflare Workers"**, scoped to
 your account. Keep it separate from the origin's KV token, so revoking one does not break the
 other.
 
 ### G3. GitHub repo settings
+
 Under **Settings → Secrets and variables → Actions**:
 
-| Kind | Name | Value |
-|---|---|---|
-| Variable | `AWS_REGION` | `ap-south-1` |
-| Variable | `AWS_DEPLOY_ROLE_ARN` | ARN of `urlgen-github-deploy` |
-| Variable | `EC2_INSTANCE_ID` | `<instance-id>` |
-| Secret | `CLOUDFLARE_API_TOKEN` | the G2 token |
-| Secret | `CLOUDFLARE_ACCOUNT_ID` | your account id |
+| Kind     | Name                    | Value                         |
+| -------- | ----------------------- | ----------------------------- |
+| Variable | `AWS_REGION`            | `ap-south-1`                  |
+| Variable | `AWS_DEPLOY_ROLE_ARN`   | ARN of `urlgen-github-deploy` |
+| Variable | `EC2_INSTANCE_ID`       | `<instance-id>`               |
+| Secret   | `CLOUDFLARE_API_TOKEN`  | the G2 token                  |
+| Secret   | `CLOUDFLARE_ACCOUNT_ID` | your account id               |
 
 Then:
+
 - **Settings → Branches → Add rule** for `main`: require the `ci` check to pass.
 - After the first `deploy-api` run, go to **your profile → Packages → urlgen-api → Package
   settings → Change visibility → Public**. The image holds only code that is already public,
@@ -398,4 +427,4 @@ Then:
   means it disabled a link.
 - **Leaked secret:** rotate first. Write a new value to SSM, run `deploy.sh`, and re-run
   `wrangler secret put` if it was `INTERNAL_API_TOKEN`. Clean up afterwards.
-- **Month 5:** decide whether to upgrade the AWS account or migrate. See *How the money works*.
+- **Month 5:** decide whether to upgrade the AWS account or migrate. See _How the money works_.
