@@ -127,8 +127,9 @@ real certificate. C6 is the first time those meet.
      to expire within 24 hours and cannot take a custom slug.
    - A **showcase** owner holds curated links whose analytics anyone can view and nobody can
      change through the public API. Writes to it need `ADMIN_API_TOKEN`; see F2.
-   - The home page leads with the showcase, so a recruiter sees real traffic before creating
-     anything.
+   - The home page opens with the shorten box, then the showcase, so a recruiter sees real
+     traffic before creating anything. Every link has a **Visit** button that goes through
+     the real redirect, so the visitor's own click shows up on the chart.
    - Also fixed: an owner could re-enable a link an operator had taken down
      (`THREAT_MODEL.md` §1.8).
 2. ✅ `apps/api/Dockerfile`: each entry point is bundled into one `.mjs` file, so the
