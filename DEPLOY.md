@@ -108,12 +108,15 @@ Sign up at vercel.com **with GitHub** (Hobby plan). Don't import anything yet.
 
 ## Part B — Code (Claude builds; ⏳ everything below marked "Part B" waits on this)
 
-1. **Demo mode** in the API and the dashboard:
+1. ✅ **Demo mode** in the API and the dashboard (`DEMO_MODE` / `NEXT_PUBLIC_DEMO_MODE`):
    - Visitors get a random `sandbox-<uuid>` owner kept in the browser. Their links are forced
-     to expire within 24 hours, and creation is limited more tightly than normal.
+     to expire within 24 hours and cannot take a custom slug.
    - A **showcase** owner holds curated links whose analytics anyone can view and nobody can
-     change through the public API. Writes to it need `ADMIN_API_TOKEN`.
-   - The dashboard opens on a showcase link, so a recruiter sees real charts with zero clicks.
+     change through the public API. Writes to it need `ADMIN_API_TOKEN`; see F2.
+   - The home page leads with the showcase, so a recruiter sees real traffic before creating
+     anything.
+   - Also fixed: an owner could re-enable a link an operator had taken down
+     (`THREAT_MODEL.md` §1.8).
 2. `apps/api/Dockerfile` (multi-stage, non-root) and `.dockerignore` (keeps `.env` out of
    every image).
 3. `infra/deploy/compose.prod.yml`: Caddy, the API, the click flusher as its own process,
@@ -308,12 +311,13 @@ reachable only inside Docker's network.
 2. **Root Directory:** `apps/web`. The framework is auto-detected as Next.js; the build script
    already passes `--webpack`, which is required.
 3. **Settings → Node.js Version:** 24.x.
-4. **Environment Variables** (⏳ Part B finalizes this list):
+4. **Environment Variables:**
 
    | Name                       | Value                               |
    | -------------------------- | ----------------------------------- |
    | `NEXT_PUBLIC_API_BASE`     | `https://urlgen-<name>.duckdns.org` |
    | `NEXT_PUBLIC_SHORT_DOMAIN` | `urlgen.<sub>.workers.dev`          |
+   | `NEXT_PUBLIC_DEMO_MODE`    | `true`                              |
 
    These are compiled into the browser bundle, **so they must never hold a secret**.
 
@@ -337,7 +341,27 @@ Add these SSM parameters as Type **String**:
 Then restart the stack from the Session Manager shell:
 `sudo bash /opt/urlgen/src/infra/deploy/deploy.sh`
 
-### F2. Smoke test
+### F2. Add showcase links
+
+The showcase is what a recruiter sees first, so give it two or three links you would
+actually share: your GitHub repo, your LinkedIn, your resume. Run this from CloudShell, so
+the admin token never touches your laptop. Repeat it per link with a different `url` and
+`customSlug`:
+
+```bash
+ADMIN=$(aws ssm get-parameter --name /urlgen/prod/ADMIN_API_TOKEN --with-decryption \
+  --query Parameter.Value --output text)
+curl -s https://urlgen-<name>.duckdns.org/api/links \
+  -H "x-admin-token: $ADMIN" -H "content-type: application/json" \
+  -d '{"url":"https://github.com/<you>/URLgen","customSlug":"code"}'
+unset ADMIN
+```
+
+The response carries the short URL. Showcase links never expire and only the admin token can
+change them. **Share them** (README, resume, LinkedIn) so the analytics fill with real
+traffic.
+
+### F3. Smoke test
 
 - [ ] `curl https://urlgen-<name>.duckdns.org/health` returns 200
 - [ ] Dashboard loads, with no CORS errors in the browser console
@@ -346,8 +370,10 @@ Then restart the stack from the Session Manager shell:
       `/internal/resolve` for the two hits.
 - [ ] The click appears on the dashboard within about 15 seconds
 - [ ] `curl -I https://urlgen.<sub>.workers.dev/doesnotexist` returns 404 with the branded page
+- [ ] In a private window (a fresh sandbox), the showcase is visible, but the first window's
+      sandbox links are not
 
-### F3. Measure (closes Phase 2's outstanding deliverable)
+### F4. Measure (closes Phase 2's outstanding deliverable)
 
 k6 from your machine (India) plus a GitHub Actions runner (US) gives p50/p95 from two real
 geographies. Claude writes the script; the numbers go into `CLAUDE.md` and the README.
