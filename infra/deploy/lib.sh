@@ -42,14 +42,19 @@ render_env() {
   # shellcheck disable=SC2064 # expand now: $tmp is local to this function
   trap "rm -f '$tmp'" EXIT
 
-  aws ssm get-parameters-by-path --region "$region" --path "$URLGEN_SSM_PATH" \
+  # Checked explicitly rather than left to `set -e`: bash disables errexit inside
+  # any function called from an `&&`/`||` list, and this failure path was found
+  # rendering a partial file and reporting success exactly that way.
+  if ! aws ssm get-parameters-by-path --region "$region" --path "$URLGEN_SSM_PATH" \
     --recursive --with-decryption --query 'Parameters[].[Name,Value]' --output json |
     jq -r '.[] as [$name, $value]
       | ($name | split("/") | last) as $key
       | if ($value | test("^[A-Za-z0-9._:/@+=,-]*$"))
         then "\($key)=\($value)"
         else error("parameter \($key) contains characters an env file cannot hold safely")
-        end' >"$tmp"
+        end' >"$tmp"; then
+    die "could not read configuration from SSM ($URLGEN_SSM_PATH, $region)"
+  fi
 
   grep -q '^INTERNAL_API_TOKEN=' "$tmp" ||
     die "no parameters found under $URLGEN_SSM_PATH in $region — check step C3 and the instance role"
