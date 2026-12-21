@@ -117,6 +117,12 @@ function DemoNotice() {
         you create live in a private sandbox tied to this browser and expire after{" "}
         {DEMO_SANDBOX_HOURS} hours. No account, and no IP address is ever stored.
       </p>
+      <Link
+        href="/how-it-works"
+        className="mt-2 inline-block text-xs font-medium text-series-1 underline-offset-2 hover:underline"
+      >
+        How it works: architecture and design decisions →
+      </Link>
     </section>
   );
 }
