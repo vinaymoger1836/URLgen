@@ -1,0 +1,57 @@
+# Measures redirect latency at the edge from a GitHub-hosted runner, which gives a
+# second geography (the runners sit in US Azure regions) to compare against a
+# measurement taken from India. Run it by hand: Actions → measure-edge → Run workflow.
+#
+# HEAD, not GET: it takes the identical KV path but is deliberately not counted as
+# a click (Phase 3), so measuring does not pollute the link's analytics.
+
+name: measure-edge
+
+on:
+  workflow_dispatch:
+    inputs:
+      slug:
+        description: An existing, active slug (a showcase link is ideal)
+        required: true
+      requests:
+        description: Number of requests
+        default: "200"
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      EDGE: ${{ vars.EDGE_BASE_URL }}
+      SLUG: ${{ inputs.slug }}
+      REQUESTS: ${{ inputs.requests }}
+    steps:
+      - name: Measure
+        run: |
+          [[ "$EDGE" =~ ^https:// ]] || { echo "set the repository variable EDGE_BASE_URL"; exit 1; }
+          [[ "$SLUG" =~ ^[A-Za-z0-9_-]{3,32}$ ]] || { echo "invalid slug"; exit 1; }
+          [[ "$REQUESTS" =~ ^[0-9]+$ ]] && [ "$REQUESTS" -le 1000 ] || { echo "requests must be 1-1000"; exit 1; }
+
+          echo "PoP: $(curl -s -o /dev/null -D - -I "$EDGE/$SLUG" | grep -i '^cf-ray' | tr -d '\r')"
+
+          # One curl process, so every request after the first reuses the connection
+          # and the numbers are redirect latency rather than TLS handshakes.
+          args=()
+          for _ in $(seq 1 "$REQUESTS"); do args+=(-I -o /dev/null "$EDGE/$SLUG"); done
+          curl -s -w "%{http_code} %{time_starttransfer}\n" "${args[@]}" > times.txt
+
+          python3 - <<'EOF'
+          lines = [l.split() for l in open("times.txt").read().split("\n") if l]
+          codes = {}
+          for code, _ in lines:
+              codes[code] = codes.get(code, 0) + 1
+          warm = sorted(float(t) * 1000 for _, t in lines[1:])
+          q = lambda p: warm[min(len(warm) - 1, int(p * len(warm)))]
+          print(f"status codes: {codes}")
+          print(f"first request (incl. TCP+TLS): {float(lines[0][1]) * 1000:.1f}ms")
+          print(f"warm, n={len(warm)}: p50 {q(.5):.1f}ms  p95 {q(.95):.1f}ms  "
+                f"p99 {q(.99):.1f}ms  min {warm[0]:.1f}  max {warm[-1]:.1f}")
+          EOF

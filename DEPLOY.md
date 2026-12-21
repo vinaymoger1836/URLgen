@@ -404,8 +404,15 @@ traffic.
 
 ### F4. Measure (closes Phase 2's outstanding deliverable)
 
-k6 from your machine (India) plus a GitHub Actions runner (US) gives p50/p95 from two real
-geographies. Claude writes the script; the numbers go into `CLAUDE.md` and the README.
+Two geographies, both measured with `HEAD` requests: they take the same KV path as a real
+click but are not counted, so measuring does not pollute the analytics.
+
+1. **India:** measured from a laptop through the Mumbai PoP (`BOM`). 200 warm redirects:
+   **p50 26.1 ms, p95 40.7 ms**, p99 45.5 ms. 105.6 ms for the first request, which
+   includes the TCP and TLS handshakes.
+2. **US:** add the repository variable `EDGE_BASE_URL` = `https://urlgen.<sub>.workers.dev`,
+   then go to **Actions → measure-edge → Run workflow**, give it a showcase slug, and
+   read the numbers from the job log.
 
 ---
 
