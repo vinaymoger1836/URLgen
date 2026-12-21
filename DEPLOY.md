@@ -15,8 +15,8 @@ Placeholders used throughout: `<you>` = GitHub username, `<name>` = your DuckDNS
 suffix, `<sub>` = your workers.dev subdomain, `<account-id>` = 12-digit AWS account id,
 `<instance-id>` = the EC2 instance id (`i-…`).
 
-**Who does what.** Steps marked **⏳ Part B** depend on code that is not in the repo yet.
-Everything in Part A, and C1–C3, can be done today.
+**Who does what.** Part B is the code, and it is in the repo. Everything else is clicks
+and commands you run with your own accounts.
 
 **Never paste a secret into a file in this repo, a chat, an issue or a screenshot.** Secrets
 go in exactly three places: AWS SSM Parameter Store, Cloudflare Worker secrets, and GitHub
@@ -106,7 +106,11 @@ Sign up at vercel.com **with GitHub** (Hobby plan). Don't import anything yet.
 
 ---
 
-## Part B — Code (Claude builds; ⏳ everything below marked "Part B" waits on this)
+## Part B — Code (done)
+
+All of this is in the repo. Each piece was linted and typechecked, and the API bundle
+was run standalone. **The Docker image and the compose stack had not yet been built
+end to end when this was written**, so treat C6 as the first real run.
 
 1. ✅ **Demo mode** in the API and the dashboard (`DEMO_MODE` / `NEXT_PUBLIC_DEMO_MODE`):
    - Visitors get a random `sandbox-<uuid>` owner kept in the browser. Their links are forced
@@ -117,24 +121,33 @@ Sign up at vercel.com **with GitHub** (Hobby plan). Don't import anything yet.
      anything.
    - Also fixed: an owner could re-enable a link an operator had taken down
      (`THREAT_MODEL.md` §1.8).
-2. `apps/api/Dockerfile` (multi-stage, non-root) and `.dockerignore` (keeps `.env` out of
-   every image).
-3. `infra/deploy/compose.prod.yml`: Caddy, the API, the click flusher as its own process,
-   Redis and ClickHouse. Memory caps are tuned for the instance size, and nothing except Caddy
-   publishes a port.
-4. `infra/deploy/Caddyfile`: automatic Let's Encrypt for the DuckDNS name, and a reverse proxy
+2. ✅ `apps/api/Dockerfile`: each entry point is bundled into one `.mjs` file, so the
+   runtime image is Node plus those files, with no `node_modules`, running as non-root.
+   `.dockerignore` is an allowlist, so secret files cannot reach a layer.
+3. ✅ `infra/deploy/compose.prod.yml`: Caddy, the API, the click flusher as its own process,
+   Redis and ClickHouse. Memory caps are tuned for a 1 GB box plus swap, and only Caddy
+   publishes a port. Redis and ClickHouse sit on an internal network with no internet route.
+4. ✅ `infra/deploy/Caddyfile`: automatic Let's Encrypt for the DuckDNS name, and a reverse proxy
    to the API. `TRUSTED_PROXIES` is set to Caddy only, so per-IP rate limits key on the real
    visitor.
-5. `infra/deploy/bootstrap.sh` (one-time host setup) and `infra/deploy/deploy.sh` (render
-   `.env` from SSM, pull, restart).
-6. Worker renamed `urlgen` for a shorter URL, and the production `ORIGIN_API_BASE` set.
-7. GitHub workflows: `ci.yml`, `deploy-api.yml`, `deploy-edge.yml`.
+5. ✅ `infra/deploy/bootstrap.sh` (one-time host setup) and `infra/deploy/deploy.sh` (render
+   `.env` from SSM, pull or build, start in order), plus systemd timers for the DuckDNS
+   updater and the daily Safe Browsing re-scan.
+6. ✅ Worker renamed `urlgen` for a shorter URL. The production `ORIGIN_API_BASE` is
+   passed at deploy time (D4), never written into `wrangler.toml`.
+7. ✅ GitHub workflows: `ci.yml`, `deploy-api.yml`, `deploy-edge.yml`.
 
 ---
 
 ## Part C — AWS resources
 
 ### C1. DynamoDB table (CloudShell, no access keys needed)
+
+> **CloudShell unavailable?** New accounts can wait up to two days for verification.
+> Create the table in the DynamoDB console instead, using the same settings as
+> `infra/dynamodb-table.json`. Then **edit the capacity afterwards** to 11/11 for the
+> table and 7/7 for each index, with auto scaling off. The create page can give each
+> index the table's 11/11, and 33 is over the free 25.
 
 CloudShell is a free browser terminal that is already signed in as you.
 
@@ -252,7 +265,7 @@ reachable only inside Docker's network.
    - **Metadata version:** V2 only (token required)
 8. **Launch**, then copy the **instance id** (`i-…`).
 
-### C6. First boot (⏳ Part B)
+### C6. First boot
 
 1. Wait about 3 minutes, then **EC2 → urlgen-origin → Connect → Session Manager → Connect**.
    A shell opens in the browser.
@@ -261,8 +274,11 @@ reachable only inside Docker's network.
    sudo -i
    git clone https://github.com/<you>/URLgen.git /opt/urlgen/src
    bash /opt/urlgen/src/infra/deploy/bootstrap.sh   # swap, Docker, DuckDNS updater
-   bash /opt/urlgen/src/infra/deploy/deploy.sh      # .env from SSM, build/pull, start
+   bash /opt/urlgen/src/infra/deploy/deploy.sh      # .env from SSM, build, start
    ```
+   With no arguments, `deploy.sh` builds the image on the instance. That takes a few
+   minutes the first time. Once CI/CD (Part G) is set up, deploys pull a prebuilt image
+   instead.
 3. From your own machine: `curl https://urlgen-<name>.duckdns.org/health` should return
    `{"status":"ok",…}`.
    The first request can take about 30 seconds while Caddy obtains its certificate.
@@ -280,15 +296,18 @@ reachable only inside Docker's network.
    Paste the two ids into `apps/edge/wrangler.toml` (`id` and `preview_id`). Namespace ids
    are not secrets.
 3. Set the Worker's copy of the internal token. It must equal the SSM value:
-   - In CloudShell, run
-     `aws ssm get-parameter --name /urlgen/prod/INTERNAL_API_TOKEN --with-decryption --query Parameter.Value --output text`
-     and copy the output.
+   - Open **Parameter Store → `/urlgen/prod/INTERNAL_API_TOKEN` → Show decrypted value** and
+     copy it. Or, in CloudShell, run
+     `aws ssm get-parameter --name /urlgen/prod/INTERNAL_API_TOKEN --with-decryption --query Parameter.Value --output text`.
    - On your laptop, run `pnpm --filter @urlgen/edge exec wrangler secret put INTERNAL_API_TOKEN`
      and paste the value at the prompt.
-   - Run `clear` in CloudShell.
-4. Deploy: `pnpm --filter @urlgen/edge exec wrangler deploy`. Note the printed URL,
-   `https://urlgen.<sub>.workers.dev` (⏳ Part B renames the Worker; until then it is
-   `urlgen-edge`).
+   - Clear your clipboard afterwards (`Set-Clipboard -Value " "` in PowerShell).
+4. Deploy, passing the origin. Without `--var`, the Worker falls back to the local
+   `127.0.0.1` default and every cache miss fails:
+   ```bash
+   pnpm --filter @urlgen/edge exec wrangler deploy --var ORIGIN_API_BASE:https://urlgen-<name>.duckdns.org
+   ```
+   Note the printed URL, `https://urlgen.<sub>.workers.dev`.
 5. Let the origin invalidate the edge cache:
    - Go to **My Profile → API Tokens → Create Token → Custom token**, named `urlgen-origin-kv`.
      Grant **Account → Workers KV Storage → Edit**, with Account Resources set to _Include →
@@ -380,7 +399,7 @@ geographies. Claude writes the script; the numbers go into `CLAUDE.md` and the R
 
 ---
 
-## Part G — CI/CD with no long-lived keys (⏳ Part B for the workflows)
+## Part G — CI/CD with no long-lived keys
 
 ### G1. GitHub → AWS trust (OIDC)
 
@@ -423,19 +442,21 @@ other.
 
 Under **Settings → Secrets and variables → Actions**:
 
-| Kind     | Name                    | Value                         |
-| -------- | ----------------------- | ----------------------------- |
-| Variable | `AWS_REGION`            | `ap-south-1`                  |
-| Variable | `AWS_DEPLOY_ROLE_ARN`   | ARN of `urlgen-github-deploy` |
-| Variable | `EC2_INSTANCE_ID`       | `<instance-id>`               |
-| Secret   | `CLOUDFLARE_API_TOKEN`  | the G2 token                  |
-| Secret   | `CLOUDFLARE_ACCOUNT_ID` | your account id               |
+| Kind     | Name                    | Value                               |
+| -------- | ----------------------- | ----------------------------------- |
+| Variable | `AWS_REGION`            | `ap-south-1`                        |
+| Variable | `AWS_DEPLOY_ROLE_ARN`   | ARN of `urlgen-github-deploy`       |
+| Variable | `EC2_INSTANCE_ID`       | `<instance-id>`                     |
+| Variable | `ORIGIN_API_BASE`       | `https://urlgen-<name>.duckdns.org` |
+| Secret   | `CLOUDFLARE_API_TOKEN`  | the G2 token                        |
+| Secret   | `CLOUDFLARE_ACCOUNT_ID` | your account id                     |
 
 Then:
 
 - **Settings → Branches → Add rule** for `main`: require the `ci` check to pass.
-- After the first `deploy-api` run, go to **your profile → Packages → urlgen-api → Package
-  settings → Change visibility → Public**. The image holds only code that is already public,
+- **The first `deploy-api` run is expected to fail at its last step.** GHCR creates the
+  package as private, so the instance cannot pull it. Go to **your profile → Packages →
+  urlgen-api → Package settings → Change visibility → Public**, then re-run the workflow. The image holds only code that is already public,
   and `.dockerignore` keeps `.env` out of it. Making it public lets the server pull it without
   a stored credential.
 - Vercel needs no workflow: it already redeploys on every push to `main`.
@@ -449,7 +470,8 @@ Then:
   link. You get email alerts, and its free public status page is worth linking from the README.
 - **Backups:** **EC2 → Lifecycle Manager → Create policy**: weekly EBS snapshot of the
   instance's volume, keep 2. It costs a few cents of credit per month.
-- **Safe Browsing re-scan:** Part B installs it as a daily timer on the server. Exit code 2
+- **Safe Browsing re-scan:** `bootstrap.sh` installs it as a daily systemd timer (03:30
+  UTC); `journalctl -u urlgen-rescan` shows each run. Exit code 2
   means it disabled a link.
 - **Leaked secret:** rotate first. Write a new value to SSM, run `deploy.sh`, and re-run
   `wrangler secret put` if it was `INTERNAL_API_TOKEN`. Clean up afterwards.
