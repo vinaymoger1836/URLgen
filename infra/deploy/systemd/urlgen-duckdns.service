@@ -1,0 +1,8 @@
+[Unit]
+Description=URLGen: point the DuckDNS name at this instance
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bash /opt/urlgen/src/infra/deploy/duckdns-update.sh

@@ -7,6 +7,7 @@
  * machine — the HTTP interface is all that is needed.
  *
  *   pnpm clickhouse:create
+ *   node dist/clickhouse-schema.mjs /app/schema.sql     (the production image)
  */
 
 import { readFileSync } from "node:fs";
@@ -20,8 +21,10 @@ import { ConfigError, loadConfig } from "../src/config.js";
 async function main(): Promise<void> {
   const config = loadConfig();
 
+  /* A path argument wins, because the bundled copy of this script runs from the
+     production image's `dist/`, where the repo-relative default does not exist. */
   const here = dirname(fileURLToPath(import.meta.url));
-  const schemaPath = resolve(here, "../../../infra/clickhouse/schema.sql");
+  const schemaPath = process.argv[2] ?? resolve(here, "../../../infra/clickhouse/schema.sql");
   const schema = readFileSync(schemaPath, "utf8").replaceAll("{db}", config.CLICKHOUSE_DATABASE);
 
   /* No `database` on the client: the first statement is the CREATE DATABASE, and

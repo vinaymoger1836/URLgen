@@ -1,0 +1,34 @@
+# The origin's front door: TLS termination and a reverse proxy to the API.
+#
+# Caddy obtains and renews a Let's Encrypt certificate for the hostname on its
+# own; the only requirement is that ports 80 and 443 reach this box and that the
+# DuckDNS name points here (bootstrap.sh keeps it updated).
+#
+# Deliberately NO `log` directive. Caddy's access log records every client's IP
+# address, and the API never stores one — see THREAT_MODEL.md §6.1. Errors still
+# reach the container's stderr.
+
+{
+	# Nothing reloads config in place — a change is a container restart — so the
+	# admin endpoint is turned off rather than left listening.
+	admin off
+}
+
+{$API_HOSTNAME} {
+	encode zstd gzip
+
+	# Link-creation bodies are tiny; the API's own limit is 16 KB.
+	request_body {
+		max_size 32KB
+	}
+
+	# Caddy replaces any X-Forwarded-For a client sent with the address it actually
+	# saw, because no upstream proxy is trusted here. The API trusts only Caddy's
+	# fixed address (TRUSTED_PROXIES), so the per-IP rate limit keys on the real
+	# client and cannot be steered by a forged header.
+	reverse_proxy api:3001
+
+	header {
+		-Server
+	}
+}

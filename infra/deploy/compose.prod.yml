@@ -1,0 +1,201 @@
+# Production stack for the origin, on one EC2 instance.
+#
+# Run it through infra/deploy/deploy.sh, never by hand: that script renders the
+# .env this file reads (from SSM Parameter Store) and orders the start-up so the
+# ClickHouse schema exists before anything writes to it.
+#
+#   Internet ──443──▶ caddy ──▶ api ──▶ redis / clickhouse      (backend: internal)
+#                                  └──▶ DynamoDB, Safe Browsing, Cloudflare API
+#
+# Only Caddy publishes a port. Redis and ClickHouse sit on an `internal` network
+# with no route to the internet in either direction; the API and the re-scan job
+# are the only services on both networks, because they are the only ones that
+# have to reach AWS, Google and Cloudflare.
+#
+# Memory limits are sized for a 1 GB t3.micro with the 2 GB swap file that
+# bootstrap.sh creates. Each can be raised from the environment on a t3.small.
+
+name: urlgen
+
+x-api-image: &api-image
+  image: ${API_IMAGE:-urlgen-api:local}
+  build:
+    context: ../..
+    dockerfile: apps/api/Dockerfile
+  env_file: ${URLGEN_ENV_FILE:-/opt/urlgen/.env}
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  logging: &logging
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+# Settings that are the same on every deploy, so they live here rather than in
+# SSM. Secrets and anything deployment-specific come from the env file.
+x-api-environment: &api-environment
+  NODE_ENV: production
+  HOST: 0.0.0.0
+  PORT: "3001"
+  LOG_LEVEL: info
+  AWS_REGION: ${AWS_REGION:-ap-south-1}
+  REDIS_URL: redis://redis:6379
+  CLICKHOUSE_URL: http://clickhouse:8123
+  CLICKHOUSE_USER: default
+  CLICKHOUSE_DATABASE: urlgen
+  DEMO_MODE: "true"
+  # Only Caddy's fixed address may set X-Forwarded-For. Anything else reaching the
+  # API directly is the socket peer, which cannot be forged.
+  TRUSTED_PROXIES: 172.28.0.10
+  # A sandbox id is free to mint, so the per-owner limit means little in demo
+  # mode; the per-IP one is the real control and is set low.
+  RATE_LIMIT_CREATE_PER_IP: "10"
+  RATE_LIMIT_CREATE_PER_IP_WINDOW_SECONDS: "600"
+  CLICK_BUFFER_MAX: "50000"
+  NODE_OPTIONS: --max-old-space-size=160
+
+services:
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      API_HOSTNAME: ${API_HOSTNAME:?API_HOSTNAME must be set in the env file}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      edge:
+        ipv4_address: 172.28.0.10
+    depends_on:
+      api:
+        condition: service_healthy
+    mem_limit: ${CADDY_MEM_LIMIT:-64m}
+    logging: *logging
+
+  api:
+    <<: *api-image
+    environment:
+      <<: *api-environment
+      # The flusher runs as its own service below. Exactly one process may flush.
+      CLICK_CONSUMER_ENABLED: "false"
+    networks: [edge, backend]
+    depends_on:
+      redis:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3001/health"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    mem_limit: ${API_MEM_LIMIT:-224m}
+
+  consumer:
+    <<: *api-image
+    command: ["node", "--enable-source-maps", "dist/consumer.mjs"]
+    environment:
+      <<: *api-environment
+    networks: [backend]
+    depends_on:
+      redis:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+    mem_limit: ${CONSUMER_MEM_LIMIT:-192m}
+
+  # One-shot jobs: never started by `up`, run with `docker compose run --rm <name>`.
+  clickhouse-schema:
+    <<: *api-image
+    profiles: [jobs]
+    restart: "no"
+    command: ["node", "dist/clickhouse-schema.mjs", "/app/schema.sql"]
+    environment:
+      <<: *api-environment
+    networks: [backend]
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+
+  rescan:
+    <<: *api-image
+    profiles: [jobs]
+    restart: "no"
+    command: ["node", "--enable-source-maps", "dist/rescan.mjs"]
+    environment:
+      <<: *api-environment
+    networks: [edge, backend]
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    # noeviction: this Redis holds the click buffer, and an evicted buffer entry is
+    # a silently lost click. The buffer is capped by CLICK_BUFFER_MAX well below
+    # maxmemory, and everything else here (rate-limit windows, cache) expires.
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --maxmemory
+      - 96mb
+      - --maxmemory-policy
+      - noeviction
+      - --loglevel
+      - warning
+    volumes:
+      - redis-data:/data
+    networks: [backend]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    mem_limit: ${REDIS_MEM_LIMIT:-128m}
+    logging: *logging
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.3-alpine
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_DB: urlgen
+      CLICKHOUSE_USER: default
+      # Interpolated from the env file by name, so ClickHouse receives this one
+      # secret rather than every secret the API needs.
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?CLICKHOUSE_PASSWORD must be set in the env file}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "0"
+    ulimits:
+      nofile: { soft: 262144, hard: 262144 }
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      - ./clickhouse/low-memory.xml:/etc/clickhouse-server/config.d/low-memory.xml:ro
+      - ./clickhouse/low-memory-users.xml:/etc/clickhouse-server/users.d/low-memory-users.xml:ro
+    networks: [backend]
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8123/ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+    mem_limit: ${CLICKHOUSE_MEM_LIMIT:-512m}
+    logging: *logging
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+  backend:
+    internal: true
+
+volumes:
+  caddy-data:
+  caddy-config:
+  redis-data:
+  clickhouse-data:

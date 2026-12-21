@@ -1,0 +1,18 @@
+<!--
+  Per-query limits for the default profile on a small instance.
+
+  The dashboard's heaviest query is one link's breakdown over 90 days of a rollup
+  table: thousands of rows, not billions. These limits are generous for that and
+  stop a pathological query from taking the shared box down with it.
+-->
+<clickhouse>
+    <profiles>
+        <default>
+            <max_threads>2</max_threads>
+            <max_memory_usage>200000000</max_memory_usage>
+            <max_bytes_before_external_group_by>100000000</max_bytes_before_external_group_by>
+            <max_bytes_before_external_sort>100000000</max_bytes_before_external_sort>
+            <max_insert_threads>1</max_insert_threads>
+        </default>
+    </profiles>
+</clickhouse>

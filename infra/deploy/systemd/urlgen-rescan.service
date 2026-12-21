@@ -1,0 +1,11 @@
+[Unit]
+Description=URLGen: re-scan active links against Google Safe Browsing
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bash -c 'source /opt/urlgen/src/infra/deploy/lib.sh && compose run --rm rescan'
+# The job exits 2 when it disabled a link: the run succeeded, and the journal entry
+# is the signal. 1 means it could not run at all and is a real failure.
+SuccessExitStatus=2

@@ -72,6 +72,9 @@ importers:
       '@urlgen/config':
         specifier: workspace:*
         version: link:../../packages/config
+      esbuild:
+        specifier: 0.28.1
+        version: 0.28.1
       light-my-request:
         specifier: 6.6.0
         version: 6.6.0
@@ -4605,7 +4608,7 @@ snapshots:
     dependencies:
       lightningcss: 1.33.0
       picomatch: 4.0.5
-      postcss: 8.5.25
+      postcss: 8.5.26
       rolldown: 1.2.1
       tinyglobby: 0.2.17
     optionalDependencies:

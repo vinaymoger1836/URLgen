@@ -1,0 +1,28 @@
+# Build context for apps/api/Dockerfile.
+#
+# An allowlist, not a denylist: everything is excluded and only what the image
+# build reads is let back in. A denylist is one forgotten pattern away from
+# sending a secret file into a layer — an allowlist has to be edited on purpose.
+*
+
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!.npmrc
+!packages/config/
+!packages/shared/
+!apps/api/
+!infra/clickhouse/schema.sql
+
+# Re-excluded inside the allowed directories: local installs, build output, tests,
+# and anything secret-shaped, whatever directory it turns up in.
+**/node_modules
+**/dist
+**/coverage
+**/*.test.ts
+**/.env
+**/.env.*
+**/.dev.vars
+**/.dev.vars.*
+**/*.pem
+**/*.key

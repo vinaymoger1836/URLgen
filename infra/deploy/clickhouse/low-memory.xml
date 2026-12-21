@@ -1,0 +1,49 @@
+<!--
+  Server settings for ClickHouse on a 1-2 GB instance.
+
+  ClickHouse's defaults assume a dedicated machine with tens of gigabytes: a 5 GB
+  mark cache, a pool of background threads per core, and a dozen system log tables
+  that record every query and metric forever. Here it shares a t3.micro with
+  Redis, Node and Caddy, so each of those is cut down to what this workload needs.
+  The container's cgroup limit (compose.prod.yml) is the hard ceiling; these keep
+  ClickHouse comfortably under it rather than being OOM-killed at it.
+-->
+<clickhouse>
+    <!-- Below the 512m container limit, so ClickHouse refuses a query before the
+         kernel kills the server. -->
+    <max_server_memory_usage>400000000</max_server_memory_usage>
+
+    <mark_cache_size>67108864</mark_cache_size>
+    <index_mark_cache_size>16777216</index_mark_cache_size>
+    <uncompressed_cache_size>16777216</uncompressed_cache_size>
+    <compiled_expression_cache_size>16777216</compiled_expression_cache_size>
+
+    <background_pool_size>2</background_pool_size>
+    <background_merges_mutations_concurrency_ratio>2</background_merges_mutations_concurrency_ratio>
+    <background_schedule_pool_size>4</background_schedule_pool_size>
+    <background_common_pool_size>2</background_common_pool_size>
+    <background_move_pool_size>1</background_move_pool_size>
+    <background_fetches_pool_size>1</background_fetches_pool_size>
+    <background_buffer_flush_schedule_pool_size>1</background_buffer_flush_schedule_pool_size>
+    <background_distributed_schedule_pool_size>1</background_distributed_schedule_pool_size>
+    <background_message_broker_schedule_pool_size>1</background_message_broker_schedule_pool_size>
+
+    <!-- System log tables are written continuously and never trimmed by default:
+         on a small disk they are the thing that fills it. -->
+    <query_log remove="1"/>
+    <query_thread_log remove="1"/>
+    <query_views_log remove="1"/>
+    <part_log remove="1"/>
+    <trace_log remove="1"/>
+    <metric_log remove="1"/>
+    <asynchronous_metric_log remove="1"/>
+    <text_log remove="1"/>
+    <processors_profile_log remove="1"/>
+    <opentelemetry_span_log remove="1"/>
+    <session_log remove="1"/>
+
+    <logger>
+        <level>warning</level>
+        <console>1</console>
+    </logger>
+</clickhouse>

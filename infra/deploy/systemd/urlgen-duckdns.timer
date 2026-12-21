@@ -1,0 +1,9 @@
+[Unit]
+Description=URLGen: refresh the DuckDNS record at boot and every five minutes
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target
