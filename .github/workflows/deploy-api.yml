@@ -1,0 +1,108 @@
+# Builds the API image, publishes it to GHCR, and tells the EC2 instance to run it.
+#
+# Triggered by a successful `ci` run on a push to main — never directly by a push,
+# so nothing deploys without passing CI first.
+#
+# No AWS key exists anywhere in GitHub. The job exchanges its OIDC token for the
+# `urlgen-github-deploy` role, which can do exactly one thing: send a shell command
+# to this one instance through SSM (DEPLOY.md, step G1). The instance pulls the
+# image and runs infra/deploy/deploy.sh.
+#
+# Deliberately no `environment:` on the job. Setting one changes the OIDC subject
+# from `repo:<owner>/URLgen:ref:refs/heads/main` to `...:environment:<name>`, and
+# the role's trust policy (DEPLOY.md G1) admits only the former.
+
+name: deploy-api
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write # push to ghcr.io
+  id-token: write # OIDC token for the AWS role
+
+concurrency:
+  group: deploy-api
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # `branches: [main]` alone is not enough: it matches a pull request from a
+    # fork whose branch happens to be named main. Require a push to this repo.
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SHA }}
+
+      # GHCR requires a lowercase repository path; GitHub usernames need not be.
+      - name: Image reference
+        run: |
+          owner=$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          echo "IMAGE=ghcr.io/${owner}/urlgen-api:${SHA}" >> "$GITHUB_ENV"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          push: true
+          tags: ${{ env.IMAGE }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Deploy on the instance
+        env:
+          INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+        run: |
+          command_id=$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name AWS-RunShellScript \
+            --comment "urlgen deploy $SHA" \
+            --parameters "commands=[\"bash /opt/urlgen/src/infra/deploy/deploy.sh $SHA $IMAGE\"],executionTimeout=[\"900\"]" \
+            --query Command.CommandId --output text)
+          echo "SSM command $command_id"
+
+          # The built-in waiter gives up after 100 seconds; a deploy that pulls an
+          # image and waits for health checks can take longer.
+          for _ in $(seq 1 90); do
+            status=$(aws ssm get-command-invocation --command-id "$command_id" \
+              --instance-id "$INSTANCE_ID" --query Status --output text 2>/dev/null || echo Pending)
+            case "$status" in
+              Pending|InProgress|Delayed) sleep 10 ;;
+              *) break ;;
+            esac
+          done
+
+          aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID" \
+            --query '[StandardOutputContent, StandardErrorContent]' --output text | tail -n 40
+
+          echo "final status: $status"
+          [ "$status" = "Success" ]

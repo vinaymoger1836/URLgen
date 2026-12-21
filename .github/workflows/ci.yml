@@ -1,0 +1,96 @@
+# Lint, typecheck, the full test suite against real datastores, and every build
+# artifact that gets deployed — on every pull request and every push to main.
+#
+# The deploy workflows run only after this one succeeds on a push to main, so a
+# red build here is what stops a broken commit from reaching production.
+
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: lint, typecheck, test, build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+
+    # The integration tests skip when these are absent; here they are present, so
+    # CI runs the suite that actually talks to Redis, ClickHouse and DynamoDB.
+    services:
+      redis:
+        image: redis:7.4-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+      clickhouse:
+        image: clickhouse/clickhouse-server:25.3-alpine
+        ports: ["8123:8123"]
+        env:
+          CLICKHOUSE_DB: urlgen
+          CLICKHOUSE_USER: default
+          CLICKHOUSE_PASSWORD: ""
+          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+        options: >-
+          --ulimit nofile=262144:262144
+          --health-cmd "wget --spider -q http://127.0.0.1:8123/ping"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+      dynamodb:
+        image: amazon/dynamodb-local:2.5.2
+        ports: ["8000:8000"]
+
+    env:
+      DYNAMODB_TEST_ENDPOINT: http://127.0.0.1:8000
+      REDIS_TEST_URL: redis://127.0.0.1:6379
+      CLICKHOUSE_TEST_URL: http://127.0.0.1:8123
+      NEXT_TELEMETRY_DISABLED: "1"
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4 # version from package.json "packageManager"
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24.15.0
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm lint
+
+      - run: pnpm typecheck
+
+      # Scoped to this step: the schema scripts need to be pointed at the service
+      # containers, and the tests must not inherit an endpoint they did not ask for.
+      - name: Create the DynamoDB table and the ClickHouse schema
+        env:
+          AWS_REGION: ap-south-1
+          DYNAMODB_ENDPOINT: http://127.0.0.1:8000
+          CLICKHOUSE_URL: http://127.0.0.1:8123
+        run: pnpm table:create && pnpm clickhouse:create
+
+      - run: pnpm test
+
+      - name: Bundle the API
+        run: pnpm --filter @urlgen/api bundle
+
+      - name: Build the dashboard, in demo mode as deployed
+        env:
+          NEXT_PUBLIC_DEMO_MODE: "true"
+        run: pnpm --filter @urlgen/web build
+
+      # Built, not pushed — proves the Dockerfile still works on every PR. The
+      # deploy workflow rebuilds from the same commit and pushes.
+      - name: Build the API image
+        run: docker build --file apps/api/Dockerfile --tag urlgen-api:ci .
