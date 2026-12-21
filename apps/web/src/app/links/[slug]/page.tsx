@@ -22,6 +22,7 @@ import { Breakdown } from "@/components/breakdown";
 import { CopyButton } from "@/components/copy-button";
 import { Panel } from "@/components/panel";
 import { RangeSelector } from "@/components/range-selector";
+import { VisitLink } from "@/components/visit-link";
 import { StatTile } from "@/components/stat-tile";
 import { TimeSeries } from "@/components/time-series";
 import { api, ApiError, browserTimeZone } from "@/lib/api";
@@ -75,6 +76,7 @@ export default function LinkAnalyticsPage() {
             )}
           </div>
           <div className="flex items-center gap-2">
+            {link.data !== undefined && <VisitLink link={link.data} />}
             {link.data !== undefined && <CopyButton value={link.data.shortUrl} />}
             <RangeSelector value={range} onChange={setRange} />
           </div>

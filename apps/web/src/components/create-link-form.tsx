@@ -19,6 +19,7 @@ import type { LinkApiResponse } from "@urlgen/shared";
 import { useState, type FormEvent } from "react";
 
 import { CopyButton } from "@/components/copy-button";
+import { VisitLink } from "@/components/visit-link";
 import { api, ApiError } from "@/lib/api";
 import { DEMO_MODE, DEMO_SANDBOX_HOURS } from "@/lib/identity";
 
@@ -141,6 +142,7 @@ export function CreateLinkForm({ onCreated }: CreateLinkFormProps) {
             {created.deduplicated === true ? "Already shortened" : "Created"}
           </span>
           <code className="flex-1 truncate text-sm text-ink">{created.shortUrl}</code>
+          <VisitLink link={created} />
           <CopyButton value={created.shortUrl} />
         </div>
       )}

@@ -28,6 +28,7 @@ import { CopyButton } from "@/components/copy-button";
 import { CreateLinkForm } from "@/components/create-link-form";
 import { Panel } from "@/components/panel";
 import { RangeSelector } from "@/components/range-selector";
+import { VisitLink } from "@/components/visit-link";
 import { api, browserTimeZone, type AnalyticsQueryInput } from "@/lib/api";
 import { formatCount, formatDate, RANGE_LABELS } from "@/lib/format";
 import { DEMO_MODE, DEMO_SANDBOX_HOURS } from "@/lib/identity";
@@ -223,6 +224,7 @@ function LinkRow({
       </div>
 
       <div className="flex items-center gap-2">
+        <VisitLink link={link} />
         <CopyButton value={link.shortUrl} />
         {onDeleted !== undefined && (
           <button
