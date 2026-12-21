@@ -19,8 +19,8 @@ compatibility_date = "2026-08-01"
 # id too — as CLOUDFLARE_KV_NAMESPACE_ID — so that edits can invalidate the cache.
 [[kv_namespaces]]
 binding = "LINKS"
-id = "REPLACE_WITH_KV_NAMESPACE_ID"
-preview_id = "REPLACE_WITH_PREVIEW_KV_NAMESPACE_ID"
+id = "13f562fe84e44c458f5296778525662d"
+preview_id = "810dc49714214960825461f3f06ee036"
 
 # The local default — `wrangler dev` reads it, because apps/edge/.dev.vars does not
 # set it. Production overrides it at deploy time and never from this file:
